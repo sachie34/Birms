@@ -133,7 +133,6 @@ function backup_webdav_destination_url(string $baseUrl, string $filename): strin
     return 'https://' . (string) $parts['host'] . $port . $path;
 }
 
-/** Upload a generated SQL file by HTTPS WebDAV PUT with TLS verification and redirects disabled. */
 /** Return the correct MIME type for the explicitly supported backup formats. */
 function backup_webdav_content_type(string $filename): string
 {
@@ -146,6 +145,7 @@ function backup_webdav_content_type(string $filename): string
     throw new InvalidArgumentException('The backup filename is invalid.');
 }
 
+/** Upload a backup by HTTPS WebDAV PUT with TLS verification and redirects disabled. */
 function backup_webdav_upload_file(string $localPath, string $filename): array
 {
     $cfg = backup_webdav_configuration();
