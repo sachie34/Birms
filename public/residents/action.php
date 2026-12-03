@@ -54,6 +54,10 @@ try {
         }
         audit('resident_restored', 'Residents', 'Success', 'Restored: ' . $name, 'resident', $id);
     });
+} catch (PDOException $e) {
+    error_log('BIRMS resident archive database error: ' . $e->getMessage());
+    flash_add('danger', 'The resident record could not be updated because of a database error.');
+    redirect('residents/view.php', ['id' => $id]);
 } catch (RuntimeException $e) {
     if ($e->getMessage() === 'not-found') {
         abort(404, 'That resident was not found.');
@@ -63,10 +67,6 @@ try {
         'not-archived' => 'This resident is not archived.',
         default => 'The resident action could not be completed because the record changed. Refresh and try again.',
     });
-    redirect('residents/view.php', ['id' => $id]);
-} catch (PDOException $e) {
-    error_log('BIRMS resident archive database error: ' . $e->getMessage());
-    flash_add('danger', 'The resident record could not be updated because of a database error.');
     redirect('residents/view.php', ['id' => $id]);
 }
 flash_add('success', $action === 'archive' ? 'Resident archived. The record was retained.' : 'Resident restored.');
