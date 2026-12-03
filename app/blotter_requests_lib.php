@@ -173,7 +173,7 @@ function resident_blotter_request_accept(int $requestId, string $note = ''): int
                     COALESCE(NULLIF(r.address, \'\'), h.street_address) AS address,
                     r.contact_number
              FROM residents r LEFT JOIN households h ON h.household_id = r.household_id
-             WHERE r.resident_id = ?',
+             WHERE r.resident_id = ? FOR UPDATE',
             [(int) $request['resident_id']]
         );
         if ($resident === null) { throw new RuntimeException('The resident record is no longer available.'); }
