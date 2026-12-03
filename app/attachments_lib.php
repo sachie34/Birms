@@ -33,8 +33,9 @@ function attachment_upload_error(?array $file): ?string
 }
 
 /** Save the validated upload under an unguessable name outside the public web root. */
-function store_request_attachment(int $requestId, ?array $file): ?int
+function store_request_attachment(int $requestId, ?array $file, ?string &$storedRelativePath = null): ?int
 {
+    $storedRelativePath = null;
     if ($file === null || (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE)) { return null; }
     $error = attachment_upload_error($file);
     if ($error !== null) { throw new RuntimeException($error); }
@@ -51,6 +52,7 @@ function store_request_attachment(int $requestId, ?array $file): ?int
     if (!move_uploaded_file((string) $file['tmp_name'], $absolute)) {
         throw new RuntimeException('The server could not save the attachment.');
     }
+    $storedRelativePath = $relative;
     @chmod($absolute, 0640);
     $mime = match ($extension) { 'pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'png' => 'image/png', default => 'application/octet-stream' };
     $original = preg_replace('/[\x00-\x1F\x7F]/u', '', basename((string) $file['name'])) ?? 'attachment';
@@ -67,7 +69,41 @@ function store_request_attachment(int $requestId, ?array $file): ?int
         return $id;
     } catch (Throwable $e) {
         @unlink($absolute);
+        $storedRelativePath = null;
         throw $e;
+    }
+}
+
+/**
+ * Remove a newly-created attachment only when its database row was rolled back.
+ * The strict generated-name format and realpath check prevent arbitrary-file deletion.
+ */
+function attachment_delete_if_unreferenced(?string $relativePath): void
+{
+    if ($relativePath === null
+        || preg_match('~^storage/private_uploads/[0-9]{4}/[0-9]{2}/[a-f0-9]{48}\\.(?:pdf|jpg|png)$~D', $relativePath) !== 1) {
+        return;
+    }
+
+    try {
+        if ((int) db_val('SELECT COUNT(*) FROM document_attachments WHERE storage_path = ?', [$relativePath]) > 0) {
+            return;
+        }
+
+        $root = realpath(APP_ROOT . '/storage/private_uploads');
+        $candidate = APP_ROOT . '/' . $relativePath;
+        if ($root === false || is_link($candidate)) {
+            return;
+        }
+        $path = realpath($candidate);
+        if ($path !== false
+            && str_starts_with($path, $root . DIRECTORY_SEPARATOR)
+            && is_file($path)
+            && !@unlink($path)) {
+            error_log('BIRMS could not remove an unreferenced private attachment after request rollback.');
+        }
+    } catch (Throwable $cleanupError) {
+        error_log('BIRMS private attachment rollback cleanup failed: ' . get_class($cleanupError) . ': ' . $cleanupError->getMessage());
     }
 }
 
