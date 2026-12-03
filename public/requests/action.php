@@ -41,9 +41,26 @@ if (str_len($note) > 255) { flash_add('danger', 'The note is too long.'); redire
 $newSrsStatus = 'Pending';
 try {
     $done = db_transaction(function () use ($r, $to, $note, $id, &$newSrsStatus): bool {
-        $assign = ($to === 'Review' && $r['assigned_to'] === null)
+        $current = db_one(
+            'SELECT request_id, resident_id, reference_no, status, msit_status, requirements_status, assigned_to, created_by
+             FROM document_requests WHERE request_id = ? FOR UPDATE',
+            [$id]
+        );
+        if ($current === null || !request_visible_to_current_user($current)) {
+            throw new DomainException('This request changed or is no longer available to your account. Reload the request before trying again.');
+        }
+        if ((string) $current['status'] !== (string) $r['status']) {
+            return false;
+        }
+
+        $currentPermission = REQUEST_TRANSITIONS[$current['status']][$to] ?? null;
+        if ($currentPermission === null || !can($currentPermission)) {
+            return false;
+        }
+
+        $assign = ($to === 'Review' && $current['assigned_to'] === null)
             ? (audit_actor()['user_id'] ?? null)
-            : $r['assigned_to'];
+            : $current['assigned_to'];
 
         $newSrsStatus = match ($to) {
             'Pending', 'Review' => 'Pending',
@@ -67,7 +84,7 @@ try {
 
         $changed = db_exec(
             $sql,
-            [$to, $newSrsStatus, $note !== '' ? $note : null, $assign, $id, $r['status']]
+            [$to, $newSrsStatus, $note !== '' ? $note : null, $assign, $id, $current['status']]
         );
         if ($changed !== 1) {
             return false; // Someone else moved the request first.
@@ -83,7 +100,7 @@ try {
             'request_status_changed',
             'Requests',
             'Success',
-            $r['reference_no'] . ': ' . $r['status'] . ' -> ' . $to
+            $current['reference_no'] . ': ' . $current['status'] . ' -> ' . $to
                 . ($note !== '' ? ' (' . $note . ')' : ''),
             'request',
             $id
@@ -94,11 +111,11 @@ try {
              (service, reference_no, previous_status, new_status, changed_by, note, request_id)
              VALUES ('Documents', ?, ?, ?, ?, ?, ?)",
             [
-                $r['reference_no'],
-                (string) ($r['msit_status'] ?? 'Pending'),
+                $current['reference_no'],
+                (string) ($current['msit_status'] ?? 'Pending'),
                 $newSrsStatus,
                 audit_actor()['user_id'] ?? null,
-                'Internal workflow step: ' . $r['status'] . ' -> ' . $to
+                'Internal workflow step: ' . $current['status'] . ' -> ' . $to
                     . ($note !== '' ? ' — ' . $note : ''),
                 $id,
             ]
@@ -108,6 +125,9 @@ try {
     });
 } catch (InvalidArgumentException $approvalError) {
     flash_add('danger', $approvalError->getMessage());
+    redirect('requests/view.php', ['id' => $id]);
+} catch (DomainException $approvalError) {
+    flash_add('warning', $approvalError->getMessage());
     redirect('requests/view.php', ['id' => $id]);
 } catch (Throwable $approvalError) {
     error_log('BIRMS request approval transaction failed for ' . (string) $r['reference_no'] . ': ' . get_class($approvalError) . ': ' . $approvalError->getMessage());
