@@ -1,5 +1,5 @@
 <?php
-/** Private attachment storage for visitor entries and document requests. */
+/** Private attachment storage for document requests. */
 declare(strict_types=1);
 
 function attachment_upload_error(?array $file): ?string
