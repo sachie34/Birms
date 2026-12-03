@@ -188,7 +188,7 @@ if (is_post()) {
                     break;
                 case 'fee_rule_disable':
                     $ruleId = post_int('id');
-                    $rule = $ruleId === null ? null : db_one('SELECT fm.fee_rule_id, fm.fee_category, fm.fee_tier, fm.is_active, dt.name AS type_name FROM fee_matrix fm JOIN document_types dt ON dt.type_id = fm.type_id WHERE fm.fee_rule_id = ?', [$ruleId]);
+                    $rule = $ruleId === null ? null : db_one('SELECT fm.fee_rule_id, fm.fee_category, fm.fee_tier, fm.is_active, dt.name AS type_name FROM fee_matrix fm JOIN document_types dt ON dt.type_id = fm.type_id WHERE fm.fee_rule_id = ? FOR UPDATE', [$ruleId]);
                     if ($rule === null) { $errors[] = 'That fee rule does not exist.'; throw new RuntimeException('invalid'); }
                     if ((int) $rule['is_active'] !== 1) { $errors[] = 'That fee rule is already disabled.'; throw new RuntimeException('invalid'); }
                     db_exec('UPDATE fee_matrix SET is_active = 0 WHERE fee_rule_id = ?', [$ruleId]);
