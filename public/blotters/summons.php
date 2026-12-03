@@ -27,10 +27,12 @@ if (is_post()) {
     if (post_str('do') !== 'record_print') { abort(400, 'Unknown print action.'); }
     require_permission('hearings.add');
     if ($blockers) { abort(422, 'This summons cannot be printed yet.'); }
+    $previewScheduledAt = post_str('preview_scheduled_at');
+    $previewVenue = post_str('preview_venue');
     try {
         // Match hearing-action lock order: case first, then hearing. A finalized case cannot
         // receive a new summons-print event from a page that was opened earlier.
-        $summonsCount = db_transaction(function () use ($h): int {
+        $summonsCount = db_transaction(function () use ($h, $previewScheduledAt, $previewVenue): int {
             $caseRow = db_one(
                 'SELECT blotter_id, case_no, msit_status, archived_at FROM blotters WHERE blotter_id = ? FOR UPDATE',
                 [(int) $h['blotter_id']]
@@ -49,7 +51,9 @@ if (is_post()) {
             if ($hearingRow['status'] !== 'Scheduled') {
                 throw new DomainException('A summons can only be printed for a hearing that is still Scheduled.');
             }
-            if ((string) $hearingRow['scheduled_at'] !== (string) $h['scheduled_at']
+            if ((string) $hearingRow['scheduled_at'] !== $previewScheduledAt
+                || (string) $hearingRow['venue'] !== $previewVenue
+                || (string) $hearingRow['scheduled_at'] !== (string) $h['scheduled_at']
                 || (string) $hearingRow['venue'] !== (string) $h['venue']) {
                 throw new DomainException('The hearing date, time or venue changed after this summons preview was opened. Reload the page before printing.');
             }
@@ -96,7 +100,7 @@ $text = render_template($body, $vars);
   <div class="cert-wrap">
     <div class="cert-bar no-print"><a class="btn btn-light border" href="<?= e(base_url('blotters/view.php?id=' . (int) $h['blotter_id'])) ?>"><i class="bi bi-arrow-left me-1"></i>Back to the case</a>
       <?php if (can('hearings.add')): ?>
-        <form id="summons-print-form" class="d-none" method="post" action="<?= e(base_url('blotters/summons.php?id=' . (int) $h['hearing_id'])) ?>"><?= csrf_field() ?><input type="hidden" name="do" value="record_print"></form>
+        <form id="summons-print-form" class="d-none" method="post" action="<?= e(base_url('blotters/summons.php?id=' . (int) $h['hearing_id'])) ?>"><?= csrf_field() ?><input type="hidden" name="do" value="record_print"><input type="hidden" name="preview_scheduled_at" value="<?= e((string) $h['scheduled_at']) ?>"><input type="hidden" name="preview_venue" value="<?= e((string) $h['venue']) ?>"></form>
         <button class="btn btn-primary" type="button" data-print data-print-record-form="summons-print-form"><i class="bi bi-printer me-1"></i>Print</button>
       <?php else: ?>
         <span class="text-muted small">Read-only preview. Only Secretary/Admin can print.</span>
