@@ -120,6 +120,17 @@ if (is_post()) {
         $photoPath = $newPhotoPath ?? ($ex['photo_path'] ?? null);
         try {
         $savedId = db_transaction(function () use ($v, $ex, $photoPath): int {
+            $current = null;
+            if ($ex !== null) {
+                $current = db_one(
+                    'SELECT * FROM residents WHERE resident_id = ? FOR UPDATE',
+                    [(int) $ex['resident_id']]
+                );
+                if ($current === null || $current['archived_at'] !== null) {
+                    throw new InvalidArgumentException('This resident is no longer active. Reload the resident directory before saving.');
+                }
+            }
+
             $statusId = (int) $v['resident_status_id'];
             $typeId = (int) $v['resident_type_id'];
             $statusLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$statusId]);
@@ -127,15 +138,15 @@ if (is_post()) {
             if ($statusLabel === '' || $typeLabel === '') { throw new RuntimeException('The selected resident status or type is no longer available. Refresh the form and try again.'); }
             $legacyStatus = $statusLabel === 'Active' ? 'Active' : 'Relocated';
             $legacyCategory = db_val('SELECT lookup_id FROM lookups WHERE list_key = \'resident_category\' AND label = ?', [$typeLabel]);
-            $residentNo = $ex !== null && !empty($ex['resident_no'])
-                ? (string) $ex['resident_no']
+            $residentNo = $current !== null && !empty($current['resident_no'])
+                ? (string) $current['resident_no']
                 : sprintf('RES-%d-%06d', (int) date('Y'), next_counter('resident', (int) date('Y')));
-            $previousStatusId = (int) ($ex['resident_status_id'] ?? 0);
+            $previousStatusId = (int) ($current['resident_status_id'] ?? 0);
             $previousStatusLabel = $previousStatusId > 0
                 ? (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$previousStatusId])
                 : '';
-            $legacyVoter = $ex['voter_status'] ?? 'Unverified';
-            $employmentId = $ex['employment_status_id'] ?? null;
+            $legacyVoter = $current['voter_status'] ?? 'Unverified';
+            $employmentId = $current['employment_status_id'] ?? null;
             $common = [
                 $residentNo, $v['address'], (int) $v['purok_id'], $statusId, $v['marital_status'], $typeId,
                 $v['contact_number'] !== '' ? preg_replace('/[\s-]/', '', $v['contact_number']) : null,
@@ -144,7 +155,7 @@ if (is_post()) {
                 $v['suffix'] !== '' ? $v['suffix'] : null, $v['birthdate'], $v['sex'], $v['marital_status'],
                 $legacyCategory ? (int) $legacyCategory : null, $employmentId, $legacyVoter, $legacyStatus,
             ];
-            if ($ex === null) {
+            if ($current === null) {
                 db_exec('INSERT INTO residents
                     (resident_no,address,purok_id,resident_status_id,marital_status,resident_type_id,contact_number,email_address,photo_path,notification_preference,
                      last_name,first_name,middle_name,suffix,birthdate,sex,civil_status,category_id,employment_status_id,voter_status,residency_status,
@@ -156,7 +167,7 @@ if (is_post()) {
                 return $rid;
             }
 
-            $rid = (int) $ex['resident_id'];
+            $rid = (int) $current['resident_id'];
             db_exec('UPDATE residents SET
                 resident_no=?, address=?, purok_id=?, resident_status_id=?, marital_status=?, resident_type_id=?,
                 contact_number=?, email_address=?, photo_path=?, notification_preference=?,
@@ -167,10 +178,10 @@ if (is_post()) {
 
             $changes = [];
             foreach (['last_name','first_name','middle_name','suffix','birthdate','sex','marital_status','address','contact_number','email_address','notification_preference'] as $key) {
-                if ((string) ($ex[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
+                if ((string) ($current[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
             }
             foreach (['purok_id','resident_status_id','resident_type_id'] as $key) {
-                if ((string) ($ex[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
+                if ((string) ($current[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
             }
             audit('resident_updated', 'Residents', 'Success', ($changes ? implode('; ', $changes) : 'No field changed') . ' [' . $residentNo . ']',
                 'resident', $rid);
