@@ -135,7 +135,7 @@ function run_b8(array $S, string $base): void
             && $strangerDownload['status'] === 404
             && $strangerView['status'] === 404;
         $requestAccess = $requestId ? db_one('SELECT created_by, assigned_to FROM document_requests WHERE request_id = ?', [$requestId]) : null;
-        record('B8-4a', 'Request attachment downloads are limited to the filing/assigned Clerk; shared visitor attachments remain accessible to authorized staff',
+        record('B8-4a', 'Request attachment downloads are limited to the filing/assigned Clerk; retired visitor attachments are unavailable',
             $b84aOk,
             'login=' . $otherLogin['status'] . '; owner=' . $ownerDownload['status'] . '; stranger=' . $strangerDownload['status']
             . '; stranger-view=' . $strangerView['status']
@@ -147,6 +147,36 @@ function run_b8(array $S, string $base): void
             $requestAttachment !== null
             && $tamperedDownload['status'] === 410
             && $integrityAudit !== null
+        );
+
+        $legacyVisitorDownload = ['status' => 0, 'body' => 'Attachment fixture unavailable.'];
+        if ($requestAttachment !== null) {
+            db_exec(
+                'INSERT INTO visitor_log (visited_at, visitor_name, purpose) VALUES (NOW(), ?, ?)',
+                ['ZZB Legacy Visitor', 'ZZ-B8 retired visitor attachment']
+            );
+            $legacyVisitId = (int) db()->lastInsertId();
+            db_exec(
+                'INSERT INTO document_attachments
+                 (visit_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $legacyVisitId,
+                    $requestAttachment['original_name'],
+                    $requestAttachment['storage_path'],
+                    $requestAttachment['mime_type'],
+                    $requestAttachment['byte_size'],
+                    $requestAttachment['sha256'],
+                    $requestAttachment['uploaded_by'],
+                ]
+            );
+            $legacyAttachmentId = (int) db()->lastInsertId();
+            $legacyVisitorDownload = $clk->get('/files/download.php?id=' . $legacyAttachmentId);
+        }
+        record(
+            'B8-17',
+            'Legacy visitor-log attachments are not downloadable after the Visitor Logbook workflow is retired',
+            $requestAttachment !== null && $legacyVisitorDownload['status'] === 404
         );
 
         $freePost = ['status' => 0, 'location' => null];
