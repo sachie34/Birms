@@ -36,7 +36,7 @@ if (is_post()) {
                 [(int) $h['blotter_id']]
             );
             $hearingRow = db_one(
-                'SELECT hearing_id, blotter_id, scheduled_at, status FROM hearings WHERE hearing_id = ? FOR UPDATE',
+                'SELECT hearing_id, blotter_id, scheduled_at, venue, status FROM hearings WHERE hearing_id = ? FOR UPDATE',
                 [(int) $h['hearing_id']]
             );
             if ($caseRow === null || $hearingRow === null
@@ -48,6 +48,10 @@ if (is_post()) {
             }
             if ($hearingRow['status'] !== 'Scheduled') {
                 throw new DomainException('A summons can only be printed for a hearing that is still Scheduled.');
+            }
+            if ((string) $hearingRow['scheduled_at'] !== (string) $h['scheduled_at']
+                || (string) $hearingRow['venue'] !== (string) $h['venue']) {
+                throw new DomainException('The hearing date, time or venue changed after this summons preview was opened. Reload the page before printing.');
             }
 
             $updated = db_exec(
