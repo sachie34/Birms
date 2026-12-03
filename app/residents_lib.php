@@ -76,16 +76,6 @@ function resident_search(array $f, int $limit, int $offset): array
     return [$rows, $total];
 }
 
-/** Retained only for legacy migration/support pages; the revised resident form does not use households. */
-function households_for_select(): array
-{
-    $out = [];
-    foreach (db_all('SELECT h.household_id, h.household_code, h.street_address, pk.label AS purok FROM households h LEFT JOIN lookups pk ON pk.lookup_id = h.purok_id ORDER BY h.household_code') as $h) {
-        $out[(int) $h['household_id']] = $h['household_code'] . ' · ' . $h['street_address'] . ($h['purok'] ? ' · ' . $h['purok'] : '');
-    }
-    return $out;
-}
-
 /** Validate an optional resident portrait upload. Only genuine JPEG/PNG raster images are accepted. */
 function resident_photo_upload_error(?array $file): ?string
 {
