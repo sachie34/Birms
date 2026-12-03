@@ -141,8 +141,8 @@ function run_b20(array $S, string $base): void
         $concurrentOverlapDetected = false;
         $overlapTargetId = 0;
         $overlapDate = date('Y-m-d', strtotime('+2 days'));
-        $targetReference = 'B20-' . $suffix . '-LOCK-TARGET';
-        $concurrentReference = 'B20-' . $suffix . '-LOCK-CONCURRENT';
+        $targetReference = 'B20-' . $suffix . '-T1';
+        $concurrentReference = 'B20-' . $suffix . '-C1';
         $secondary = null;
         try {
             db_exec(
