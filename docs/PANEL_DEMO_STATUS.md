@@ -96,7 +96,7 @@ The current cleanup application/test commit `02ab5d237897a50e836a16012c27c47edfb
 - PHP 8.3, 8.4, 8.5 and 8.6;
 - MariaDB 10.4 and 10.11;
 - **8/8 jobs succeeded**;
-- every job reported **48/48 security/authentication/audit checks** and **283/283 module integration checks**;
+- every job reported **51/51 security/authentication/audit checks** and **297/297 module integration checks**;
 - every job reported **0 failures** and **0 not-tested checks**;
 - PHP syntax/include checks, XAMPP setup preflight, migrations, schema verification, demo dataset creation and repeat-seed idempotency all passed.
 
