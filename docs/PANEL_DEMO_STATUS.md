@@ -1,7 +1,7 @@
 # BIRMS — Revised MSIT Panel Demonstration Guide
 
 **Current demonstration candidate:** `cleanup` branch at the candidate head shown in [draft PR #50](https://github.com/sachie34/Birms/pull/50); this branch is not merged into `main`.  
-**Current cleanup candidate:** [Draft PR #50](https://github.com/sachie34/Birms/pull/50). Latest candidate commit: `2b988b15c58d629b88f197401faa15013c6d5e10`.  
+**Current cleanup candidate:** [Draft PR #50](https://github.com/sachie34/Birms/pull/50). Use the latest branch head shown in the PR; this guide is kept with the candidate branch.  
 **Candidate ZIP:** [Download the cleanup branch](https://github.com/sachie34/Birms/archive/refs/heads/cleanup.zip). Do not mistake this draft candidate for a merged main release.  
 **Controlling requirements:** `BRMS_SRS_Revised.docx`  
 **Defense preparation:** [Timed demo run sheet](PANEL_DEMO_RUNSHEET.md) · [Panel questions and suggested answers](PANEL_DEFENSE_QA.md)
@@ -91,7 +91,7 @@ These localhost URLs work only on the server PC. A phone must use the server's L
 
 ## 6. Automated verification evidence
 
-The current cleanup candidate commit is `2b988b15c58d629b88f197401faa15013c6d5e10`. GitHub Actions run [47086802630](https://github.com/sachie34/Birms/actions/runs/47086802630) completed successfully across all eight PHP/MariaDB combinations:
+The application-code cleanup commit passed GitHub Actions run [47086802630](https://github.com/sachie34/Birms/actions/runs/47086802630) across all eight PHP/MariaDB combinations. The panel-guide edits are documentation-only; check the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup) before installing the latest candidate:
 
 - PHP 8.3, 8.4, 8.5 and 8.6;
 - MariaDB 10.4 and 10.11;
