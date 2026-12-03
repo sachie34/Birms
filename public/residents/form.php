@@ -191,7 +191,15 @@ if (is_post()) {
                 audit('resident_updated', 'Residents', 'Success', ($changes ? implode('; ', $changes) : 'No field changed') . ' [' . $residentNo . ']',
                     'resident', $rid);
                 if ($previousStatusId !== $statusId) {
-                    audit('resident_status_changed', 'Residents', 'Success', $residentNo . ': ' . ($previousStatusLabel !== '' ? $previousStatusLabel : 'Unassigned') . ' -> ' . $statusLabel, 'resident', $rid);
+                    $previousStatus = $previousStatusLabel !== '' ? $previousStatusLabel : 'Unassigned';
+                    audit(
+                        'resident_status_changed',
+                        'Residents',
+                        'Success',
+                        $residentNo . ': ' . $previousStatus . ' -> ' . $statusLabel,
+                        'resident',
+                        $rid
+                    );
                 }
                 return $rid;
             });
