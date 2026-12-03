@@ -148,9 +148,21 @@ $extraConstraints['fks']['fk_unexpected'] = [
 $ruleMismatch = $sameConstraints;
 $ruleMismatch['fks']['renamed_fk']['on_delete'] = 'CASCADE';
 $missingConstraints = ['indexes' => [], 'fks' => []];
+$expectedImplicitFk = [
+    'indexes' => ['primary' => ['unique' => true, 'columns' => ['id']]],
+    'fks' => ['fk_parent' => $expectedConstraints['fks']['fk_parent']],
+];
+$actualImplicitFk = [
+    'indexes' => [
+        'PRIMARY' => ['unique' => true, 'columns' => ['id']],
+        'fk_parent_auto_index' => ['unique' => false, 'columns' => ['parent_id']],
+    ],
+    'fks' => ['renamed_fk' => $sameConstraints['fks']['renamed_fk']],
+];
 $schemaConstraintComparisonOk = schema_compare_table_constraints('sample_table', $expectedConstraints, $sameConstraints) === []
     && count(schema_compare_table_constraints('sample_table', $expectedConstraints, $extraConstraints)) === 2
     && count(schema_compare_table_constraints('sample_table', $expectedConstraints, $missingConstraints)) === 3
+    && schema_compare_table_constraints('sample_table', $expectedImplicitFk, $actualImplicitFk) === []
     && str_contains(
         implode(' ', schema_compare_table_constraints('sample_table', $expectedConstraints, $ruleMismatch)),
         'DIFFERENT DELETE RULE'
