@@ -143,7 +143,11 @@ if (is_post()) {
                 $typeId = (int) $v['resident_type_id'];
                 $statusLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$statusId]);
                 $typeLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_type\'', [$typeId]);
-                if ($statusLabel === '' || $typeLabel === '') { throw new RuntimeException('The selected resident status or type is no longer available. Refresh the form and try again.'); }
+                if ($statusLabel === '' || $typeLabel === '') {
+                    throw new RuntimeException(
+                        'The selected resident status or type is no longer available. Refresh the form and try again.'
+                    );
+                }
                 $legacyStatus = $statusLabel === 'Active' ? 'Active' : 'Relocated';
                 $legacyCategory = db_val('SELECT lookup_id FROM lookups WHERE list_key = \'resident_category\' AND label = ?', [$typeLabel]);
                 $residentNo = $current !== null && !empty($current['resident_no'])
@@ -185,7 +189,12 @@ if (is_post()) {
                     array_merge($common, [$rid]));
 
                 $changes = [];
-                foreach (['last_name','first_name','middle_name','suffix','birthdate','sex','marital_status','address','contact_number','email_address','notification_preference'] as $key) {
+                $textFields = [
+                    'last_name', 'first_name', 'middle_name', 'suffix', 'birthdate',
+                    'sex', 'marital_status', 'address', 'contact_number', 'email_address',
+                    'notification_preference',
+                ];
+                foreach ($textFields as $key) {
                     if ((string) ($current[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
                 }
                 foreach (['purok_id','resident_status_id','resident_type_id'] as $key) {
