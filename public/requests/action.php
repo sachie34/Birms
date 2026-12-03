@@ -39,8 +39,9 @@ if ($to === 'Rejected' && !v_len($note, 3, 255)) { flash_add('danger', 'Give a r
 if (str_len($note) > 255) { flash_add('danger', 'The note is too long.'); redirect('requests/view.php', ['id' => $id]); }
 
 $newSrsStatus = 'Pending';
+$previousSrsStatus = (string) ($r['msit_status'] ?? 'Pending');
 try {
-    $done = db_transaction(function () use ($r, $to, $note, $id, &$newSrsStatus): bool {
+    $done = db_transaction(function () use ($r, $to, $note, $id, &$newSrsStatus, &$previousSrsStatus): bool {
         $current = db_one(
             'SELECT request_id, resident_id, reference_no, status, msit_status, requirements_status, assigned_to, created_by
              FROM document_requests WHERE request_id = ? FOR UPDATE',
@@ -52,6 +53,7 @@ try {
         if ((string) $current['status'] !== (string) $r['status']) {
             return false;
         }
+        $previousSrsStatus = (string) ($current['msit_status'] ?? 'Pending');
 
         $currentPermission = REQUEST_TRANSITIONS[$current['status']][$to] ?? null;
         if ($currentPermission === null || !can($currentPermission)) {
@@ -142,7 +144,7 @@ if (!$done) {
 } else {
     $flashType = 'success';
     $flashMessage = 'Status updated to ' . $to . '.';
-    if ($newSrsStatus !== (string) ($r['msit_status'] ?? 'Pending')) {
+    if ($newSrsStatus !== $previousSrsStatus) {
         try {
             $notice = resident_notify_status_change(
                 (int) $r['resident_id'],
