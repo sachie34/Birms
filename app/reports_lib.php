@@ -55,7 +55,8 @@ function report_period_range(string $period, ?int $year = null, ?int $month = nu
 /** Count values without losing categories whose label happens to be the same as a fallback. */
 function report_count_value(array &$counts, string $label): void
 {
-    $label = trim($label) !== '' ? trim($label) : 'Not specified';
+    $label = trim($label);
+    if ($label === '') { $label = 'Not specified'; }
     $counts[$label] = ($counts[$label] ?? 0) + 1;
 }
 
