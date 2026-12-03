@@ -10,8 +10,10 @@ $snapshots = queue_all_snapshots();
 $canManage = can('queue.manage');
 $services = QUEUE_SERVICES;
 $waitingEntries = [];
-foreach ($services as $service) {
-    $waitingEntries[$service] = queue_waiting_entries($service);
+if ($canManage) {
+    foreach ($services as $service) {
+        $waitingEntries[$service] = queue_waiting_entries($service);
+    }
 }
 
 render_header('Service Queue', [['Workspace', null], ['Service Queue', null]], 'queue');
@@ -67,27 +69,24 @@ foreach ($snapshots as $service => $snapshot) {
         }
     }
 
-    if (!$serviceWaitingEntries) {
+    if (!$canManage) {
+        echo '<p class="text-muted small mb-0">Individual ticket details are restricted to Staff and Admin.</p>';
+    } elseif (!$serviceWaitingEntries) {
         echo empty_state('bi-ticket', 'No one is waiting in this queue.');
     } else {
-        echo '<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Queue number</th><th>Issued at</th><th>Purpose</th><th>Reference</th>';
-        if ($canManage) { echo '<th>Actions</th>'; }
-        echo '</tr></thead><tbody>';
+        echo '<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Queue number</th><th>Issued at</th><th>Purpose</th><th>Reference</th><th>Actions</th></tr></thead><tbody>';
         foreach ($serviceWaitingEntries as $entry) {
             echo '<tr><td class="fw-bold fs-5">#' . (int) $entry['queue_number'] . '</td>'
                 . '<td>' . e(fmt_dt((string) $entry['issued_at'])) . '</td>'
                 . '<td>' . e((string) ($entry['purpose'] ?? '—')) . '</td>'
                 . '<td>' . e((string) ($entry['reference_no'] ?? '—')) . '</td>';
-            if ($canManage) {
-                echo '<td><div class="d-flex flex-wrap gap-2">';
-                foreach (['skip' => 'Skip', 'cancel' => 'Cancel'] as $action => $label) {
-                    echo '<form method="post" action="' . e(base_url('queue/action.php')) . '"' . ($action === 'cancel' ? ' data-confirm="Cancel this queue number?"' : '') . '>' . csrf_field()
-                        . '<input type="hidden" name="do" value="' . e($action) . '"><input type="hidden" name="queue_id" value="' . (int) $entry['queue_id'] . '">'
-                        . '<button class="btn btn-sm ' . ($action === 'cancel' ? 'btn-outline-danger' : 'btn-outline-secondary') . '" type="submit">' . e($label) . '</button></form>';
-                }
-                echo '</div></td>';
+            echo '<td><div class="d-flex flex-wrap gap-2">';
+            foreach (['skip' => 'Skip', 'cancel' => 'Cancel'] as $action => $label) {
+                echo '<form method="post" action="' . e(base_url('queue/action.php')) . '"' . ($action === 'cancel' ? ' data-confirm="Cancel this queue number?"' : '') . '>' . csrf_field()
+                    . '<input type="hidden" name="do" value="' . e($action) . '"><input type="hidden" name="queue_id" value="' . (int) $entry['queue_id'] . '">'
+                    . '<button class="btn btn-sm ' . ($action === 'cancel' ? 'btn-outline-danger' : 'btn-outline-secondary') . '" type="submit">' . e($label) . '</button></form>';
             }
-            echo '</tr>';
+            echo '</div></td></tr>';
         }
         echo '</tbody></table></div>';
     }
