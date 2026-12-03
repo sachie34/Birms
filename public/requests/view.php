@@ -13,7 +13,7 @@ if ($r === null || !request_visible_to_current_user($r)) { abort(404, 'That requ
 $moves = request_allowed_moves((string) $r['status'], (string) ($r['requirements_status'] ?? ''));
 $iss = db_one('SELECT issuance_id, reference_no FROM issuances WHERE request_id = ?', [$id]);
 $draft = certificate_draft_for_request($id);
-$attachments = attachments_for_parent('request', $id);
+$attachments = request_attachments($id);
 $blockers = [];
 if ($r['status'] === 'Ready' && can('certificates.issue') && $draft === null) { $ir = issuable_request($id); $blockers = $ir ? certificate_blockers($ir, certificate_vars($ir)) : []; }
 $history = db_all("SELECT occurred_at, username_snapshot, action, remarks FROM audit_log WHERE entity_type = 'request' AND entity_id = ? ORDER BY audit_id DESC LIMIT 20", [$id]);

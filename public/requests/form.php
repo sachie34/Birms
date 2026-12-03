@@ -193,7 +193,7 @@ if (is_post() && $resident !== null) {
                          WHERE request_id = ? AND status IN (\'Pending\',\'Review\')',
                     [(int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
                      $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'], $ex['request_id']]);
-                store_document_upload('request', (int) $ex['request_id'], $file);
+                store_request_attachment((int) $ex['request_id'], $file);
                 audit('request_updated', 'Requests', 'Success',
                     $ex['reference_no'] . ' edited' . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
                     'request', (int) $ex['request_id']);
@@ -249,7 +249,7 @@ if ($resident === null) {
     $action = base_url('requests/form.php' . ($ex ? '?id=' . (int) $ex['request_id'] : ''));
     card_start();
     if ($ex !== null) {
-        $existingAttachments = attachments_for_parent('request', (int) $ex['request_id']);
+        $existingAttachments = request_attachments((int) $ex['request_id']);
         if ($existingAttachments) {
             echo '<div class="alert alert-light border"><strong>Attached supporting documents</strong>';
             foreach ($existingAttachments as $att) { echo '<a class="d-block" href="' . e(base_url('files/download.php?id=' . (int) $att['attachment_id'])) . '">' . e((string) $att['original_name']) . '</a>'; }

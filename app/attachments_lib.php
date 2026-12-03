@@ -33,12 +33,12 @@ function attachment_upload_error(?array $file): ?string
 }
 
 /** Save the validated upload under an unguessable name outside the public web root. */
-function store_document_upload(string $scope, int $parentId, ?array $file): ?int
+function store_request_attachment(int $requestId, ?array $file): ?int
 {
     if ($file === null || (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE)) { return null; }
     $error = attachment_upload_error($file);
     if ($error !== null) { throw new RuntimeException($error); }
-    if (!in_array($scope, ['visitor', 'request'], true) || $parentId < 1) { throw new RuntimeException('Invalid attachment owner.'); }
+    if ($requestId < 1) { throw new RuntimeException('Invalid request attachment owner.'); }
 
     $extension = strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION));
     if ($extension === 'jpeg') { $extension = 'jpg'; }
@@ -57,13 +57,13 @@ function store_document_upload(string $scope, int $parentId, ?array $file): ?int
     $original = function_exists('mb_substr') ? mb_substr($original, 0, 255, 'UTF-8') : substr($original, 0, 255);
     try {
         $actor = audit_actor();
-        $visitId = $scope === 'visitor' ? $parentId : null;
-        $requestId = $scope === 'request' ? $parentId : null;
-        db_exec('INSERT INTO document_attachments (visit_id, request_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$visitId, $requestId, $original, $relative, $mime, (int) filesize($absolute), hash_file('sha256', $absolute), $actor['user_id'] ?? null]);
+        db_exec(
+            'INSERT INTO document_attachments (request_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$requestId, $original, $relative, $mime, (int) filesize($absolute), hash_file('sha256', $absolute), $actor['user_id'] ?? null]
+        );
         $id = (int) db()->lastInsertId();
-        audit('attachment_uploaded', $scope === 'visitor' ? 'Visitors' : 'Requests', 'Success', 'Attachment stored: ' . $original, 'attachment', $id);
+        audit('attachment_uploaded', 'Requests', 'Success', 'Attachment stored: ' . $original, 'attachment', $id);
         return $id;
     } catch (Throwable $e) {
         @unlink($absolute);
@@ -71,13 +71,12 @@ function store_document_upload(string $scope, int $parentId, ?array $file): ?int
     }
 }
 
-function attachments_for_parent(string $scope, int $parentId): array
+function request_attachments(int $requestId): array
 {
-    if ($scope === 'visitor') {
-        return db_all('SELECT attachment_id, visit_id, original_name, mime_type, byte_size, uploaded_at FROM document_attachments WHERE visit_id = ? ORDER BY attachment_id', [$parentId]);
-    }
-    if ($scope === 'request') {
-        return db_all('SELECT attachment_id, request_id, original_name, mime_type, byte_size, uploaded_at FROM document_attachments WHERE request_id = ? ORDER BY attachment_id', [$parentId]);
-    }
-    return [];
+    if ($requestId < 1) { return []; }
+    return db_all(
+        'SELECT attachment_id, request_id, original_name, mime_type, byte_size, uploaded_at
+         FROM document_attachments WHERE request_id = ? ORDER BY attachment_id',
+        [$requestId]
+    );
 }
