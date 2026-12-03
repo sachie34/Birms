@@ -105,34 +105,42 @@ function run_b8(array $S, string $base): void
 
         $rollbackRelative = 'storage/private_uploads/' . date('Y/m') . '/' . bin2hex(random_bytes(24)) . '.pdf';
         $rollbackAbsolute = APP_ROOT . '/' . $rollbackRelative;
-        if (file_put_contents($rollbackAbsolute, "%PDF-1.4\\nB8 orphan rollback fixture\\n", LOCK_EX) === false) {
+        if (!is_dir(dirname($rollbackAbsolute))
+            && !mkdir(dirname($rollbackAbsolute), 0750, true)
+            && !is_dir(dirname($rollbackAbsolute))) {
+            throw new RuntimeException('Could not create the B8 private attachment fixture folder.');
+        }
+        $rollbackBytes = "%PDF-1.4\\nB8 orphan rollback fixture\\n";
+        if (file_put_contents($rollbackAbsolute, $rollbackBytes, LOCK_EX) !== strlen($rollbackBytes)) {
             throw new RuntimeException('Could not create the B8 orphan attachment fixture.');
         }
         attachment_delete_if_unreferenced($rollbackRelative);
         $orphanAttachmentRemoved = !is_file($rollbackAbsolute);
+        if (is_file($rollbackAbsolute)) { @unlink($rollbackAbsolute); }
 
+        $referencedAttachmentPreserved = false;
         $referencedRelative = 'storage/private_uploads/' . date('Y/m') . '/' . bin2hex(random_bytes(24)) . '.pdf';
         $referencedAbsolute = APP_ROOT . '/' . $referencedRelative;
         $referencedBytes = "%PDF-1.4\\nB8 referenced attachment fixture\\n";
-        if (file_put_contents($referencedAbsolute, $referencedBytes, LOCK_EX) !== strlen($referencedBytes)) {
-            throw new RuntimeException('Could not create the B8 referenced attachment fixture.');
-        }
-        $referencedAttachmentId = null;
-        try {
-            db_exec(
-                'INSERT INTO document_attachments (request_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
-                 VALUES (?, ?, ?, ?, ?, ?, NULL)',
-                [$requestId, 'ZZ-B8 referenced cleanup fixture.pdf', $referencedRelative, 'application/pdf',
-                    strlen($referencedBytes), hash('sha256', $referencedBytes)]
-            );
-            $referencedAttachmentId = (int) db()->lastInsertId();
-            attachment_delete_if_unreferenced($referencedRelative);
-            $referencedAttachmentPreserved = is_file($referencedAbsolute);
-        } finally {
-            if ($referencedAttachmentId !== null) {
-                db_exec('DELETE FROM document_attachments WHERE attachment_id = ?', [$referencedAttachmentId]);
+        if ($requestId !== null
+            && file_put_contents($referencedAbsolute, $referencedBytes, LOCK_EX) === strlen($referencedBytes)) {
+            $referencedAttachmentId = null;
+            try {
+                db_exec(
+                    'INSERT INTO document_attachments (request_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
+                     VALUES (?, ?, ?, ?, ?, ?, NULL)',
+                    [$requestId, 'ZZ-B8 referenced cleanup fixture.pdf', $referencedRelative, 'application/pdf',
+                        strlen($referencedBytes), hash('sha256', $referencedBytes)]
+                );
+                $referencedAttachmentId = (int) db()->lastInsertId();
+                attachment_delete_if_unreferenced($referencedRelative);
+                $referencedAttachmentPreserved = is_file($referencedAbsolute);
+            } finally {
+                if ($referencedAttachmentId !== null) {
+                    db_exec('DELETE FROM document_attachments WHERE attachment_id = ?', [$referencedAttachmentId]);
+                }
+                if (is_file($referencedAbsolute)) { @unlink($referencedAbsolute); }
             }
-            if (is_file($referencedAbsolute)) { @unlink($referencedAbsolute); }
         }
         record(
             'B8-21',
