@@ -107,6 +107,31 @@ $bad = ['short1', 'allletterspassword', '12345678901', 'zz_test_admin1X', 'Passw
 $okPw = ['Tidy-Horse-2026'];
 $pwOk = true; foreach ($bad as $p) { if (!password_policy_errors($p, 'zz_test_admin')) { $pwOk = false; } } foreach ($okPw as $p) { if (password_policy_errors($p, 'x')) { $pwOk = false; } }
 record('U3', 'Password policy rejects weak passwords and accepts a good one', $pwOk);
+
+$generatedPasswords = array_map(static fn(): string => random_password(), range(1, 40));
+$generatedPasswordOk = count($generatedPasswords) === 40;
+foreach ($generatedPasswords as $generatedPassword) {
+    $generatedPasswordOk = $generatedPasswordOk
+        && strlen($generatedPassword) === 12
+        && preg_match('/^[A-HJ-KM-NP-Za-hj-km-np-z2-9]{12}$/', $generatedPassword) === 1
+        && preg_match('/[A-Za-z]/', $generatedPassword) === 1
+        && preg_match('/[0-9]/', $generatedPassword) === 1
+        && password_policy_errors($generatedPassword) === [];
+}
+$invalidPasswordLengthRejected = true;
+foreach ([1, 73] as $invalidLength) {
+    try {
+        random_password($invalidLength);
+        $invalidPasswordLengthRejected = false;
+    } catch (InvalidArgumentException) {
+        // Expected: generated passwords must fit the selected hash's 72-byte limit.
+    }
+}
+record(
+    'U6',
+    'Temporary password generation enforces its length bounds and returns policy-compliant passwords',
+    $generatedPasswordOk && $invalidPasswordLengthRejected
+);
 record('U4', 'Input helpers never return arrays (finding M4)', input_str(['a' => ['x']], 'a') === '' && input_int(['a' => ['1']], 'a') === null && input_str(['a' => "ab\x00c"], 'a') === 'abc');
 record('U5', 'Every database connection uses strict SQL mode: too-long data is rejected, not cut (finding M10)', str_contains((string) db_val('SELECT @@SESSION.sql_mode'), 'STRICT_ALL_TABLES') && (function (): bool { try { db_exec("INSERT INTO users (username, password_hash, full_name, role) VALUES (?, 'h', 'n', 'clerk')", ['zz_test_' . str_repeat('x', 40)]); return false; } catch (Throwable $e) { return true; } })());
 $noExtScript = tempnam(sys_get_temp_dir(), 'birms-no-mb-');

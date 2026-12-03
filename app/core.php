@@ -307,12 +307,34 @@ function password_policy_errors(string $pw, string $username = ''): array
     if (in_array(strtolower($pw), $common, true)) { $errs[] = 'That password is too common.'; }
     return $errs;
 }
+/**
+ * Generate a password with at least one letter and digit.
+ * Use random_int for every selection and for an unbiased cryptographic shuffle.
+ */
 function random_password(int $len = 12): string
 {
-    $letters = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz'; $digits = '23456789';
-    $all = $letters . $digits; $out = $letters[random_int(0, strlen($letters) - 1)] . $digits[random_int(0, strlen($digits) - 1)];
-    for ($i = strlen($out); $i < $len; $i++) { $out .= $all[random_int(0, strlen($all) - 1)]; }
-    return str_shuffle($out);
+    if ($len < 2 || $len > 72) {
+        throw new InvalidArgumentException('Password length must be between 2 and 72 characters.');
+    }
+
+    $letters = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
+    $digits = '23456789';
+    $all = $letters . $digits;
+    $characters = [
+        $letters[random_int(0, strlen($letters) - 1)],
+        $digits[random_int(0, strlen($digits) - 1)],
+    ];
+
+    for ($i = count($characters); $i < $len; $i++) {
+        $characters[] = $all[random_int(0, strlen($all) - 1)];
+    }
+
+    for ($i = count($characters) - 1; $i > 0; $i--) {
+        $j = random_int(0, $i);
+        [$characters[$i], $characters[$j]] = [$characters[$j], $characters[$i]];
+    }
+
+    return implode('', $characters);
 }
 
 /* ---------------------------------------------------------------- audit trail */

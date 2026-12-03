@@ -31,7 +31,8 @@ function permission_map(): array
             'certificates.history', 'blotters.view', 'blotter_requests.view', 'hearings.view', 'venues.view', 'queue.view',
             'reports.view', 'reports.export', 'cash_ledger.view',
         ],
-        // Secretary maintains resident, document and blotter records and reviews document requests.
+        // Secretary manages certificate/summons wording, blotter records, hearings and venue availability;
+        // resident master records, request approvals, certificate issuance and queue operations remain restricted.
         'secretary' => [
             'dashboard.view', 'documents.templates.manage', 'hearings.summons.manage',
             'residents.view',
