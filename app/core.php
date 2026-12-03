@@ -129,6 +129,27 @@ function client_ip(): string
     return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '0.0.0.0';
 }
 
+/**
+ * Return the URL path for a public directory only when it is inside the document root.
+ * Normalizing separators and checking the following slash prevents sibling-prefix matches.
+ */
+function public_root_base_path(string $documentRoot, string $publicRoot): string
+{
+    $documentRoot = rtrim(str_replace('\\', '/', $documentRoot), '/');
+    $publicRoot = rtrim(str_replace('\\', '/', $publicRoot), '/');
+
+    if ($documentRoot === '' || $publicRoot === $documentRoot) {
+        return '';
+    }
+
+    $prefix = $documentRoot . '/';
+    $matches = PHP_OS_FAMILY === 'Windows'
+        ? strncasecmp($publicRoot, $prefix, strlen($prefix)) === 0
+        : strncmp($publicRoot, $prefix, strlen($prefix)) === 0;
+
+    return $matches ? substr($publicRoot, strlen($documentRoot)) : '';
+}
+
 function base_url(string $path = ''): string
 {
     static $base = null;
@@ -141,9 +162,7 @@ function base_url(string $path = ''): string
             $doc = isset($_SERVER['DOCUMENT_ROOT']) ? realpath((string) $_SERVER['DOCUMENT_ROOT']) : false;
             $pub = realpath(PUBLIC_ROOT);
             if ($doc !== false && $pub !== false) {
-                $d = rtrim(str_replace('\\', '/', $doc), '/');
-                $p = str_replace('\\', '/', $pub);
-                if ($d !== '' && stripos($p, $d) === 0) { $base = substr($p, strlen($d)); }
+                $base = public_root_base_path($doc, $pub);
             }
         }
     }

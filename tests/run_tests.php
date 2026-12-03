@@ -132,6 +132,17 @@ record(
     'Temporary password generation enforces its length bounds and returns policy-compliant passwords',
     $generatedPasswordOk && $invalidPasswordLengthRejected
 );
+$basePathOk = public_root_base_path('/var/www/html', '/var/www/html/BIRMS/public') === '/BIRMS/public'
+    && public_root_base_path('/var/www/html', '/var/www/html-old/public') === ''
+    && public_root_base_path('/var/www/html', '/var/www/html') === ''
+    && public_root_base_path('C:\xampp\htdocs', 'C:\xampp\htdocs\BIRMS\public') === '/BIRMS/public'
+    && public_root_base_path('/var/www/html', '/var/www/HTML/BIRMS/public')
+        === (PHP_OS_FAMILY === 'Windows' ? '/BIRMS/public' : '');
+record(
+    'U17',
+    'Automatic public base-URL detection accepts child paths and rejects similarly prefixed sibling paths',
+    $basePathOk
+);
 record('U4', 'Input helpers never return arrays (finding M4)', input_str(['a' => ['x']], 'a') === '' && input_int(['a' => ['1']], 'a') === null && input_str(['a' => "ab\x00c"], 'a') === 'abc');
 record('U5', 'Every database connection uses strict SQL mode: too-long data is rejected, not cut (finding M10)', str_contains((string) db_val('SELECT @@SESSION.sql_mode'), 'STRICT_ALL_TABLES') && (function (): bool { try { db_exec("INSERT INTO users (username, password_hash, full_name, role) VALUES (?, 'h', 'n', 'clerk')", ['zz_test_' . str_repeat('x', 40)]); return false; } catch (Throwable $e) { return true; } })());
 $noExtScript = tempnam(sys_get_temp_dir(), 'birms-no-mb-');
