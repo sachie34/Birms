@@ -109,7 +109,7 @@ if (is_post()) {
                     break;
                 case 'doctype_save':
                     $id = post_int('id');
-                    $dt = $id === null ? null : db_one('SELECT type_id, name, fee_amount, is_active, requires_chairman_signature FROM document_types WHERE type_id = ?', [$id]);
+                    $dt = $id === null ? null : db_one('SELECT type_id, name, fee_amount, is_active, requires_chairman_signature FROM document_types WHERE type_id = ? FOR UPDATE', [$id]);
                     $canManageDocumentSettings = can('settings.edit');
                     $fee = $canManageDocumentSettings
                         ? post_str('fee_amount')
