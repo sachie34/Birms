@@ -149,7 +149,7 @@ if (is_post()) {
                     $from = post_str('effective_from');
                     $toRaw = post_str('effective_to');
                     $to = $toRaw === '' ? null : $toRaw;
-                    $dt = $typeId === null ? null : db_one("SELECT type_id, name FROM document_types WHERE type_id = ? AND is_active = 1", [$typeId]);
+                    $dt = $typeId === null ? null : db_one("SELECT type_id, name FROM document_types WHERE type_id = ? AND is_active = 1 FOR UPDATE", [$typeId]);
                     if ($dt === null) { $errors[] = 'Choose an active document/service type.'; }
                     if (!v_len($category, 1, 100)) { $errors[] = 'Fee category must be 1-100 characters.'; }
                     if (!v_len($tier, 1, 100)) { $errors[] = 'Fee tier must be 1-100 characters.'; }
