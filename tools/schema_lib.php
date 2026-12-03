@@ -21,6 +21,79 @@ function schema_norm_extra(string $e): string
     return trim((string) preg_replace('/\s+/', ' ', $e));
 }
 
+/**
+ * Compare expected indexes and foreign keys without depending on generated constraint names.
+ * Returns every missing, extra or rule-mismatched constraint for one table.
+ *
+ * @return list<string>
+ */
+function schema_compare_table_constraints(string $table, array $expected, array $actual): array
+{
+    $issues = [];
+    $remainingIndexes = $actual['indexes'] ?? [];
+
+    foreach (($expected['indexes'] ?? []) as $index) {
+        $matchKey = null;
+        foreach ($remainingIndexes as $key => $candidate) {
+            if (($candidate['columns'] ?? null) === ($index['columns'] ?? null)
+                && ($candidate['unique'] ?? null) === ($index['unique'] ?? null)) {
+                $matchKey = $key;
+                break;
+            }
+        }
+
+        if ($matchKey === null) {
+            $issues[] = 'MISSING INDEX      ' . $table . ' (' . implode(',', $index['columns'] ?? []) . ')'
+                . (!empty($index['unique']) ? ' UNIQUE' : '');
+        } else {
+            unset($remainingIndexes[$matchKey]);
+        }
+    }
+
+    foreach ($remainingIndexes as $index) {
+        $issues[] = 'EXTRA INDEX (yours) ' . $table . ' (' . implode(',', $index['columns'] ?? []) . ')'
+            . (!empty($index['unique']) ? ' UNIQUE' : '');
+    }
+
+    $remainingForeignKeys = $actual['fks'] ?? [];
+    foreach (($expected['fks'] ?? []) as $foreignKey) {
+        $matchKey = null;
+        $matched = null;
+        foreach ($remainingForeignKeys as $key => $candidate) {
+            if (($candidate['columns'] ?? null) === ($foreignKey['columns'] ?? null)
+                && ($candidate['ref'] ?? null) === ($foreignKey['ref'] ?? null)) {
+                $matchKey = $key;
+                $matched = $candidate;
+                break;
+            }
+        }
+
+        $columns = implode(',', $foreignKey['columns'] ?? []);
+        if ($matched === null) {
+            $issues[] = 'MISSING FOREIGN KEY ' . $table . ' (' . $columns . ') -> ' . ($foreignKey['ref'] ?? 'unknown');
+            continue;
+        }
+
+        unset($remainingForeignKeys[$matchKey]);
+        if (($matched['on_delete'] ?? null) !== ($foreignKey['on_delete'] ?? null)) {
+            $issues[] = 'DIFFERENT DELETE RULE ' . $table . ' (' . $columns . '): yours '
+                . ($matched['on_delete'] ?? 'unknown') . ', expected ' . ($foreignKey['on_delete'] ?? 'unknown')
+                . (($matched['on_delete'] ?? null) === 'CASCADE' ? '  <-- deleting a parent row deletes child rows' : '');
+        }
+        if (($matched['on_update'] ?? null) !== ($foreignKey['on_update'] ?? null)) {
+            $issues[] = 'DIFFERENT UPDATE RULE ' . $table . ' (' . $columns . '): yours '
+                . ($matched['on_update'] ?? 'unknown') . ', expected ' . ($foreignKey['on_update'] ?? 'unknown');
+        }
+    }
+
+    foreach ($remainingForeignKeys as $foreignKey) {
+        $issues[] = 'EXTRA FOREIGN KEY (yours) ' . $table . ' ('
+            . implode(',', $foreignKey['columns'] ?? []) . ') -> ' . ($foreignKey['ref'] ?? 'unknown');
+    }
+
+    return $issues;
+}
+
 /** @return array<string,array> table => [columns, indexes, fks] (names lower-cased) */
 function schema_read(PDO $pdo, string $db): array
 {
