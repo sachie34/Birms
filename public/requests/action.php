@@ -41,35 +41,70 @@ if (str_len($note) > 255) { flash_add('danger', 'The note is too long.'); redire
 $newSrsStatus = 'Pending';
 try {
     $done = db_transaction(function () use ($r, $to, $note, $id, &$newSrsStatus): bool {
-    $assign = ($to === 'Review' && $r['assigned_to'] === null) ? (audit_actor()['user_id'] ?? null) : $r['assigned_to'];
-    $newSrsStatus = match ($to) {
-        'Pending', 'Review' => 'Pending',
-        'Ready' => 'Approved',
-        'Claimed' => 'Released',
-        'Rejected', 'Cancelled' => 'Rejected',
-        default => 'Pending',
-    };
-    $srsStatus = $newSrsStatus;
-    $sql = 'UPDATE document_requests SET status = ?, msit_status = ?, status_note = ?, assigned_to = ?';
-    // Intake cannot pre-complete requirements: starting formal review resets the checklist.
-    if ($to === 'Review') { $sql .= ", requirements_status = 'Not checked', requirements_note = NULL"; }
-    $sql .= ' WHERE request_id = ? AND status = ?';
-    // Re-check requirements in the UPDATE itself so a concurrent requirements change cannot race a final decision.
-    if (in_array($to, ['Ready', 'Rejected'], true)) { $sql .= " AND requirements_status = 'Complete'"; }
-    $n = db_exec($sql, [$to, $srsStatus, $note !== '' ? $note : null, $assign, $id, $r['status']]);
-    if ($n !== 1) { return false; }      // someone else moved it first
-    // FR-D5: generate and persist the certificate draft in the same transaction as approval.
-    // Any missing template, fee or required Chairman signature rolls the approval back.
-    if ($to === 'Ready') {
-        certificate_draft_create($id);
-    }
-    audit('request_status_changed', 'Requests', 'Success', $r['reference_no'] . ': ' . $r['status'] . ' -> ' . $to . ($note !== '' ? ' (' . $note . ')' : ''), 'request', $id);
-    db_exec("INSERT INTO request_status_history
-        (service, reference_no, previous_status, new_status, changed_by, note, request_id)
-        VALUES ('Documents', ?, ?, ?, ?, ?, ?)",
-        [$r['reference_no'], (string) ($r['msit_status'] ?? 'Pending'), $srsStatus, audit_actor()['user_id'] ?? null,
-         'Internal workflow step: ' . $r['status'] . ' -> ' . $to . ($note !== '' ? ' — ' . $note : ''), $id]);
-    return true;
+        $assign = ($to === 'Review' && $r['assigned_to'] === null)
+            ? (audit_actor()['user_id'] ?? null)
+            : $r['assigned_to'];
+
+        $newSrsStatus = match ($to) {
+            'Pending', 'Review' => 'Pending',
+            'Ready' => 'Approved',
+            'Claimed' => 'Released',
+            'Rejected', 'Cancelled' => 'Rejected',
+            default => 'Pending',
+        };
+
+        $sql = 'UPDATE document_requests SET status = ?, msit_status = ?, status_note = ?, assigned_to = ?';
+        // Intake cannot pre-complete requirements: starting formal review resets the checklist.
+        if ($to === 'Review') {
+            $sql .= ", requirements_status = 'Not checked', requirements_note = NULL";
+        }
+        $sql .= ' WHERE request_id = ? AND status = ?';
+
+        // Re-check requirements in the UPDATE itself so a concurrent requirements change cannot race a final decision.
+        if (in_array($to, ['Ready', 'Rejected'], true)) {
+            $sql .= " AND requirements_status = 'Complete'";
+        }
+
+        $changed = db_exec(
+            $sql,
+            [$to, $newSrsStatus, $note !== '' ? $note : null, $assign, $id, $r['status']]
+        );
+        if ($changed !== 1) {
+            return false; // Someone else moved the request first.
+        }
+
+        // Generate and save the certificate draft in the same transaction as approval.
+        // Missing template, fee or required Chairman signature causes the approval to roll back.
+        if ($to === 'Ready') {
+            certificate_draft_create($id);
+        }
+
+        audit(
+            'request_status_changed',
+            'Requests',
+            'Success',
+            $r['reference_no'] . ': ' . $r['status'] . ' -> ' . $to
+                . ($note !== '' ? ' (' . $note . ')' : ''),
+            'request',
+            $id
+        );
+
+        db_exec(
+            "INSERT INTO request_status_history
+             (service, reference_no, previous_status, new_status, changed_by, note, request_id)
+             VALUES ('Documents', ?, ?, ?, ?, ?, ?)",
+            [
+                $r['reference_no'],
+                (string) ($r['msit_status'] ?? 'Pending'),
+                $newSrsStatus,
+                audit_actor()['user_id'] ?? null,
+                'Internal workflow step: ' . $r['status'] . ' -> ' . $to
+                    . ($note !== '' ? ' — ' . $note : ''),
+                $id,
+            ]
+        );
+
+        return true;
     });
 } catch (InvalidArgumentException $approvalError) {
     flash_add('danger', $approvalError->getMessage());
