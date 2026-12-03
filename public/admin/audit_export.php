@@ -16,7 +16,7 @@ audit('audit_exported', 'Audit', 'Success', count($rows) . ' rows exported');
 header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename="audit_trail_' . date('Ymd_His') . '.csv"');
 $out = fopen('php://output', 'w');
-fwrite($out, "\xEF\xBB\xBF");
+stream_write_all($out, "\xEF\xBB\xBF");
 fputcsv($out, ['When', 'User', 'Action', 'Module', 'Result', 'Remarks', 'IP']);
 foreach ($rows as $r) {
     fputcsv($out, array_map('csv_safe_cell', [$r['occurred_at'], $r['username_snapshot'], $r['action'], $r['module'], $r['status'], $r['remarks'], $r['ip_address']]));
