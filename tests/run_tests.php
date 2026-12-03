@@ -12,6 +12,7 @@ if (PHP_SAPI !== 'cli') { exit("Command line only.\n"); }
 require __DIR__ . '/../app/core.php';
 date_default_timezone_set((string) config('timezone', 'Asia/Manila'));   // same clock as the app, or date checks fail for 8 hours a day
 require __DIR__ . '/../app/permissions.php';
+require_once __DIR__ . '/../tools/schema_lib.php';
 if (!function_exists('curl_init')) { fwrite(STDERR, "The PHP curl extension is required.\n"); exit(2); }
 
 $dbName = (string) config('db.name');
@@ -107,6 +108,58 @@ $bad = ['short1', 'allletterspassword', '12345678901', 'zz_test_admin1X', 'Passw
 $okPw = ['Tidy-Horse-2026'];
 $pwOk = true; foreach ($bad as $p) { if (!password_policy_errors($p, 'zz_test_admin')) { $pwOk = false; } } foreach ($okPw as $p) { if (password_policy_errors($p, 'x')) { $pwOk = false; } }
 record('U3', 'Password policy rejects weak passwords and accepts a good one', $pwOk);
+
+$expectedConstraints = [
+    'indexes' => [
+        'primary' => ['unique' => true, 'columns' => ['id']],
+        'idx_parent' => ['unique' => false, 'columns' => ['parent_id']],
+    ],
+    'fks' => [
+        'fk_parent' => [
+            'columns' => ['parent_id'],
+            'ref' => 'parents(id)',
+            'on_delete' => 'RESTRICT',
+            'on_update' => 'CASCADE',
+        ],
+    ],
+];
+$sameConstraints = [
+    'indexes' => [
+        'PRIMARY' => ['unique' => true, 'columns' => ['id']],
+        'ix_parent_lookup' => ['unique' => false, 'columns' => ['parent_id']],
+    ],
+    'fks' => [
+        'renamed_fk' => [
+            'columns' => ['parent_id'],
+            'ref' => 'parents(id)',
+            'on_delete' => 'RESTRICT',
+            'on_update' => 'CASCADE',
+        ],
+    ],
+];
+$extraConstraints = $sameConstraints;
+$extraConstraints['indexes']['idx_unexpected'] = ['unique' => false, 'columns' => ['secret']];
+$extraConstraints['fks']['fk_unexpected'] = [
+    'columns' => ['owner_id'],
+    'ref' => 'users(user_id)',
+    'on_delete' => 'RESTRICT',
+    'on_update' => 'CASCADE',
+];
+$ruleMismatch = $sameConstraints;
+$ruleMismatch['fks']['renamed_fk']['on_delete'] = 'CASCADE';
+$missingConstraints = ['indexes' => [], 'fks' => []];
+$schemaConstraintComparisonOk = schema_compare_table_constraints('sample_table', $expectedConstraints, $sameConstraints) === []
+    && count(schema_compare_table_constraints('sample_table', $expectedConstraints, $extraConstraints)) === 2
+    && count(schema_compare_table_constraints('sample_table', $expectedConstraints, $missingConstraints)) === 3
+    && str_contains(
+        implode(' ', schema_compare_table_constraints('sample_table', $expectedConstraints, $ruleMismatch)),
+        'DIFFERENT DELETE RULE'
+    );
+record(
+    'U18',
+    'Schema checker recognizes renamed equivalent constraints and reports missing, extra and rule-mismatched indexes/foreign keys',
+    $schemaConstraintComparisonOk
+);
 
 $generatedPasswords = array_map(static fn(): string => random_password(), range(1, 40));
 $generatedPasswordOk = count($generatedPasswords) === 40;
