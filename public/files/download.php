@@ -22,7 +22,8 @@ $path = realpath(APP_ROOT . '/' . ltrim((string) $att['storage_path'], '/\\'));
 if ($privateRoot === false || $path === false || !str_starts_with($path, $privateRoot . DIRECTORY_SEPARATOR) || !is_file($path)) {
     abort(404, 'That attachment is no longer available.');
 }
-if (!hash_equals((string) $att['sha256'], hash_file('sha256', $path))) {
+$actualHash = hash_file('sha256', $path);
+if (!is_string($actualHash) || !hash_equals((string) $att['sha256'], $actualHash)) {
     audit_best_effort('attachment_integrity_failed', 'Security', 'Failed', 'Attachment checksum mismatch', 'attachment', (int) $id);
     abort(410, 'The attachment failed its integrity check.');
 }

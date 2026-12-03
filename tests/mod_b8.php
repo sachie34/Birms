@@ -102,6 +102,31 @@ function run_b8(array $S, string $base): void
         $strangerDownload = $requestAttachment
             ? $otherClerk->get('/files/download.php?id=' . (int) $requestAttachment['attachment_id'])
             : ['status' => 0, 'headers' => [], 'body' => ''];
+
+        $tamperedDownload = ['status' => 0, 'body' => 'Attachment upload failed.'];
+        $integrityAudit = null;
+        if ($requestAttachment !== null) {
+            $attachmentId = (int) $requestAttachment['attachment_id'];
+            $originalHash = (string) $requestAttachment['sha256'];
+            try {
+                db_exec(
+                    'UPDATE document_attachments SET sha256 = ? WHERE attachment_id = ?',
+                    [str_repeat('0', 64), $attachmentId]
+                );
+                $tamperedDownload = $clk->get('/files/download.php?id=' . $attachmentId);
+            } finally {
+                db_exec(
+                    'UPDATE document_attachments SET sha256 = ? WHERE attachment_id = ?',
+                    [$originalHash, $attachmentId]
+                );
+            }
+            $integrityAudit = db_one(
+                "SELECT audit_id FROM audit_log
+                 WHERE action = 'attachment_integrity_failed' AND entity_type = 'attachment' AND entity_id = ?
+                 ORDER BY audit_id DESC LIMIT 1",
+                [$attachmentId]
+            );
+        }
         $strangerView = $requestId
             ? $otherClerk->get('/requests/view.php?id=' . $requestId)
             : ['status' => 0, 'body' => ''];
@@ -116,6 +141,13 @@ function run_b8(array $S, string $base): void
             . '; stranger-view=' . $strangerView['status']
             . '; request-created-by=' . (string) ($requestAccess['created_by'] ?? 'null')
             . '; request-assigned-to=' . (string) ($requestAccess['assigned_to'] ?? 'null'));
+        record(
+            'B8-16',
+            'Private attachment downloads reject a mismatched stored checksum and write a security audit event',
+            $requestAttachment !== null
+            && $tamperedDownload['status'] === 410
+            && $integrityAudit !== null
+        );
 
         $freePost = ['status' => 0, 'location' => null];
         $freeIssuanceId = null;
