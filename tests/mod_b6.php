@@ -265,6 +265,14 @@ function run_b6(array $S, string $base): void
     db_exec("UPDATE hearings SET status = 'Held' WHERE hearing_id = ?", [$C2]);                       // keep C2 out of the way
     $s1 = $sumPage($sec, $C1);
     $secSettings = $sec->get('/admin/settings.php?tab=summons');
+    $blockedPrintPath = '/blotters/summons.php?id=' . $C1;
+    $blockedPrintCountBefore = $cnt($C1);
+    $blockedPrint = $sec->post($blockedPrintPath, [
+        '_csrf' => $sec->token('/admin/settings.php?tab=summons'),
+        'do' => 'record_print',
+    ]);
+    $blockedPrintSafe = $blockedPrint['status'] === 422
+        && $cnt($C1) === $blockedPrintCountBefore;
     $capSettings = $cap->get('/admin/settings.php?tab=summons');
     $staffSettings = $clk->get('/admin/settings.php?tab=summons');
     $w0 = $saveW($cap, 'ZZ captain try');
@@ -308,6 +316,7 @@ function run_b6(array $S, string $base): void
     record('B6-16', 'Summons views never change print counts; only explicit print actions by authorized roles increment and audit them',
         $p1['status'] === 200 && str_contains($p1['body'], 'SUMMONS') && str_contains($p1['body'], $cNo) && str_contains($p1['body'], 'ZZ Test Hall') && str_contains($p1['body'], 'Zzresp Juliet') && str_contains($p1['body'], '&lt;b&gt;Bring a valid ID&lt;/b&gt;') && !str_contains($p1['body'], '<b>Bring')
         && !str_contains($p1['body'], '{{') && $c1 === $countBeforeViews && $c2 === $countBeforeViews && $c3 === $countBeforeViews
+        && $blockedPrintSafe
         && $capPrint['status'] === 403
         && $clkPrint['status'] === 403
         && $secPrint['status'] === 200 && str_contains($secPrint['body'], '"counted":true')
