@@ -221,8 +221,7 @@ function run_b22(array $S, string $base): void
                     'Venue',
                     999,
                     'queue_guard_probe',
-                    'This notification must not be enqueued while a service transaction is open.',
-                    'email'
+                    'This notification must not be enqueued while a service transaction is open.'
                 );
             } catch (LogicException $e) {
                 $dispatchGuardBlocked = str_contains($e->getMessage(), 'after the service transaction commits');
