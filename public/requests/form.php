@@ -182,45 +182,92 @@ if (is_post() && $resident !== null) {
     }
 
     if (!$errors) {
-        $rid = db_transaction(function () use ($v, $pricing, $ex, $resident, $file): int {
-            $assigned = $v['assigned_to'] !== '' ? (int) $v['assigned_to'] : null;
-            if ($ex) {
-                db_exec('UPDATE document_requests
-                         SET type_id = ?, purpose = ?, assigned_to = ?, requirements_status = ?, requirements_note = ?,
-                             fee_rule_id = ?, fee_category_snapshot = ?, fee_tier_snapshot = ?, fee_quantity = ?, fee_unit_rate = ?, quoted_fee_amount = ?
-                         WHERE request_id = ? AND status IN (\'Pending\',\'Review\')',
-                    [(int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
-                     $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'], $ex['request_id']]);
-                store_request_attachment((int) $ex['request_id'], $file);
-                audit('request_updated', 'Requests', 'Success',
-                    $ex['reference_no'] . ' edited' . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
-                    'request', (int) $ex['request_id']);
-                return (int) $ex['request_id'];
-            }
-            $ref = new_request_reference();
-            db_exec('INSERT INTO document_requests
-                     (reference_no, resident_id, type_id, purpose, assigned_to, requirements_status, requirements_note,
-                      fee_rule_id, fee_category_snapshot, fee_tier_snapshot, fee_quantity, fee_unit_rate, quoted_fee_amount, requested_at, created_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)',
-                [$ref, $resident['resident_id'], (int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
-                 $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'], audit_actor()['user_id'] ?? null]);
-            $new = (int) db()->lastInsertId();
-            db_exec("INSERT INTO request_status_history
-                     (service, reference_no, previous_status, new_status, changed_by, note, request_id)
-                     VALUES ('Documents', ?, NULL, 'Pending', ?, 'Request submitted through the office intake form.', ?)",
-                [$ref, audit_actor()['user_id'] ?? null, $new]);
-            store_request_attachment($new, $file);
-            audit('request_created', 'Requests', 'Success',
-                $ref . ' filed for ' . $resident['last_name'] . ', ' . $resident['first_name'] . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
-                'request', $new);
-            return $new;
-        });
-        if ($requirementsReset) {
-            flash_add('warning', ($ex ? 'Request updated. ' : 'Request filed. ') . $requirementsResetMessage);
-        } else {
-            flash_add('success', $ex ? 'Request updated.' : 'Request filed.');
+        $rid = null;
+        try {
+            $rid = db_transaction(function () use ($v, $pricing, $ex, $resident, $file, $canReview): int {
+                $currentRequest = null;
+                if ($ex !== null) {
+                    $currentRequest = db_one(
+                        'SELECT request_id, resident_id, status, created_by, assigned_to, requirements_status
+                         FROM document_requests WHERE request_id = ? FOR UPDATE',
+                        [(int) $ex['request_id']]
+                    );
+                    if ($currentRequest === null
+                        || (string) $currentRequest['status'] !== (string) $ex['status']
+                        || !request_visible_to_current_user($currentRequest)) {
+                        throw new DomainException('This request changed while you were editing it. Review its current status before trying again.');
+                    }
+                    if ($currentRequest['status'] === 'Review' && !$canReview) {
+                        throw new DomainException('A request under review can only be edited by the Secretary or Administrator.');
+                    }
+                    $residentIdForSave = (int) $currentRequest['resident_id'];
+                } else {
+                    $residentIdForSave = (int) $resident['resident_id'];
+                }
+
+                // Serialize request intake with resident archive/restore actions.
+                $lockedResident = db_one(
+                    'SELECT resident_id, last_name, first_name, archived_at
+                     FROM residents WHERE resident_id = ? FOR UPDATE',
+                    [$residentIdForSave]
+                );
+                if ($lockedResident === null || $lockedResident['archived_at'] !== null) {
+                    throw new InvalidArgumentException('The resident is no longer active. Search again and select an active resident.');
+                }
+
+                $assigned = $v['assigned_to'] !== '' ? (int) $v['assigned_to'] : null;
+                if ($ex !== null && $currentRequest !== null) {
+                    db_exec('UPDATE document_requests
+                             SET type_id = ?, purpose = ?, assigned_to = ?, requirements_status = ?, requirements_note = ?,
+                                 fee_rule_id = ?, fee_category_snapshot = ?, fee_tier_snapshot = ?, fee_quantity = ?, fee_unit_rate = ?, quoted_fee_amount = ?
+                             WHERE request_id = ? AND status = ?',
+                        [(int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
+                         $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'],
+                         (int) $ex['request_id'], (string) $currentRequest['status']]);
+                    store_request_attachment((int) $ex['request_id'], $file);
+                    audit('request_updated', 'Requests', 'Success',
+                        $ex['reference_no'] . ' edited' . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
+                        'request', (int) $ex['request_id']);
+                    return (int) $ex['request_id'];
+                }
+
+                $ref = new_request_reference();
+                db_exec('INSERT INTO document_requests
+                         (reference_no, resident_id, type_id, purpose, assigned_to, requirements_status, requirements_note,
+                          fee_rule_id, fee_category_snapshot, fee_tier_snapshot, fee_quantity, fee_unit_rate, quoted_fee_amount, requested_at, created_by)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)',
+                    [$ref, $lockedResident['resident_id'], (int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
+                     $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'], audit_actor()['user_id'] ?? null]);
+                $new = (int) db()->lastInsertId();
+                db_exec("INSERT INTO request_status_history
+                         (service, reference_no, previous_status, new_status, changed_by, note, request_id)
+                         VALUES ('Documents', ?, NULL, 'Pending', ?, 'Request submitted through the office intake form.', ?)",
+                    [$ref, audit_actor()['user_id'] ?? null, $new]);
+                store_request_attachment($new, $file);
+                audit('request_created', 'Requests', 'Success',
+                    $ref . ' filed for ' . $lockedResident['last_name'] . ', ' . $lockedResident['first_name'] . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
+                    'request', $new);
+                return $new;
+            });
+        } catch (DomainException $saveError) {
+            flash_add('warning', $saveError->getMessage());
+            redirect('requests/view.php', ['id' => $id]);
+        } catch (InvalidArgumentException $saveError) {
+            $errors[] = $saveError->getMessage();
+            $resident = null;
+        } catch (Throwable $saveError) {
+            error_log('BIRMS request save failed: ' . get_class($saveError) . ': ' . $saveError->getMessage());
+            $errors[] = 'The request could not be saved. No success was recorded; check the application log and try again.';
         }
-        redirect('requests/view.php', ['id' => $rid]);
+
+        if ($rid !== null) {
+            if ($requirementsReset) {
+                flash_add('warning', ($ex ? 'Request updated. ' : 'Request filed. ') . $requirementsResetMessage);
+            } else {
+                flash_add('success', $ex ? 'Request updated.' : 'Request filed.');
+            }
+            redirect('requests/view.php', ['id' => $rid]);
+        }
     }
     audit_best_effort('request_rejected', 'Requests', 'Failed', 'Validation failed (' . count($errors) . ' problem(s))');
 }
