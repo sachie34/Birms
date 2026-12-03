@@ -183,8 +183,9 @@ if (is_post() && $resident !== null) {
 
     if (!$errors) {
         $rid = null;
+        $storedAttachmentPath = null;
         try {
-            $rid = db_transaction(function () use ($v, $pricing, $ex, $resident, $file, $canReview): int {
+            $rid = db_transaction(function () use ($v, $pricing, $ex, $resident, $file, $canReview, &$storedAttachmentPath): int {
                 $currentRequest = null;
                 if ($ex !== null) {
                     $currentRequest = db_one(
@@ -224,7 +225,7 @@ if (is_post() && $resident !== null) {
                         [(int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
                          $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'],
                          (int) $ex['request_id'], (string) $currentRequest['status']]);
-                    store_request_attachment((int) $ex['request_id'], $file);
+                    store_request_attachment((int) $ex['request_id'], $file, $storedAttachmentPath);
                     audit('request_updated', 'Requests', 'Success',
                         $ex['reference_no'] . ' edited' . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
                         'request', (int) $ex['request_id']);
@@ -243,19 +244,25 @@ if (is_post() && $resident !== null) {
                          (service, reference_no, previous_status, new_status, changed_by, note, request_id)
                          VALUES ('Documents', ?, NULL, 'Pending', ?, 'Request submitted through the office intake form.', ?)",
                     [$ref, audit_actor()['user_id'] ?? null, $new]);
-                store_request_attachment($new, $file);
+                store_request_attachment($new, $file, $storedAttachmentPath);
                 audit('request_created', 'Requests', 'Success',
                     $ref . ' filed for ' . $lockedResident['last_name'] . ', ' . $lockedResident['first_name'] . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
                     'request', $new);
                 return $new;
             });
         } catch (DomainException $saveError) {
+            attachment_delete_if_unreferenced($storedAttachmentPath);
+            $storedAttachmentPath = null;
             flash_add('warning', $saveError->getMessage());
             redirect('requests/view.php', ['id' => $id]);
         } catch (InvalidArgumentException $saveError) {
+            attachment_delete_if_unreferenced($storedAttachmentPath);
+            $storedAttachmentPath = null;
             $errors[] = $saveError->getMessage();
             $resident = null;
         } catch (Throwable $saveError) {
+            attachment_delete_if_unreferenced($storedAttachmentPath);
+            $storedAttachmentPath = null;
             error_log('BIRMS request save failed: ' . get_class($saveError) . ': ' . $saveError->getMessage());
             $errors[] = 'The request could not be saved. No success was recorded; check the application log and try again.';
         }
