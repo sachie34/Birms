@@ -188,6 +188,25 @@ function run_b3(array $S, string $base): void
         $secretaryRestore = post_as($sec, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'restore']);
         $stillArchived = db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) !== null;
+        $verificationCountBeforeArchivedAttempt = (int) db_val(
+            'SELECT COUNT(*) FROM resident_verifications WHERE resident_id = ?',
+            [$residentId]
+        );
+        $archivedVerificationAttempt = post_as(
+            $adm,
+            '/residents/view.php?id=' . $residentId,
+            '/residents/verify.php?id=' . $residentId,
+            [
+                'verification_subject' => 'identity',
+                'verification_method' => 'government_id',
+                'verification_outcome' => 'verified',
+                'reference_note' => 'ZZ-B3 archived verification guard',
+                'remarks' => 'Must not be saved for archived resident.',
+            ]
+        );
+        $archivedVerificationUnchanged = $archivedVerificationAttempt['status'] === 302
+            && (int) db_val('SELECT COUNT(*) FROM resident_verifications WHERE resident_id = ?', [$residentId])
+                === $verificationCountBeforeArchivedAttempt;
         $adminRestore = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'restore']);
         $restoreAuditBeforeRepeat = (int) db_val(
@@ -210,6 +229,7 @@ function run_b3(array $S, string $base): void
             && str_contains($adminArchivedList['body'], 'ZZBThree')
             && $secretaryRestore['status'] === 403
             && $stillArchived
+            && $archivedVerificationUnchanged
             && $adminRestore['status'] === 302
             && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null
             && $repeatArchiveSafe
