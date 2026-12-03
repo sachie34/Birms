@@ -74,17 +74,6 @@ function queue_issue_number(
     if (!in_array($issuedVia, ['kiosk', 'qr', 'staff'], true)) {
         throw new InvalidArgumentException('Invalid queue issue source.');
     }
-    $resident = null;
-    if ($residentId !== null) {
-        $resident = db_one(
-            'SELECT notification_preference, archived_at
-             FROM residents WHERE resident_id = ?',
-            [$residentId]
-        );
-        if ($resident === null || $resident['archived_at'] !== null) {
-            throw new InvalidArgumentException('The selected resident does not exist or is archived.');
-        }
-    }
     $referenceNo = $referenceNo !== null ? trim($referenceNo) : null;
     if ($referenceNo !== null && $referenceNo !== '' && !preg_match('/^[A-Za-z0-9._-]{1,24}$/', $referenceNo)) {
         throw new InvalidArgumentException('The reference number is not valid.');
@@ -96,7 +85,19 @@ function queue_issue_number(
     $preference = queue_resolve_notification_preference($notificationPreference);
     $persistPreference = $residentId !== null && $notificationPreference !== null && trim($notificationPreference) !== '';
 
-    $entry = db_transaction(function () use ($service, $residentId, $referenceNo, $issuedVia, $purpose, $preference, $persistPreference, $resident): array {
+    $entry = db_transaction(function () use ($service, $residentId, $referenceNo, $issuedVia, $purpose, $preference, $persistPreference): array {
+        $resident = null;
+        if ($residentId !== null) {
+            $resident = db_one(
+                'SELECT notification_preference, archived_at
+                 FROM residents WHERE resident_id = ? FOR UPDATE',
+                [$residentId]
+            );
+            if ($resident === null || $resident['archived_at'] !== null) {
+                throw new InvalidArgumentException('The selected resident does not exist or is archived.');
+            }
+        }
+
         $today = date('Y-m-d');
         $number = queue_lock_daily_counter($service, $today) + 1;
         if ($number < 1 || $number > 4294967295) { throw new RuntimeException('The queue number limit has been reached for today.'); }
