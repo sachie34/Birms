@@ -15,7 +15,7 @@ $body = (string) setting('summons_wording', '');
 $vars = summons_vars($case, $h, $parties);
 $blockers = summons_blockers($body, $vars, $parties, $h);
 
-if ($blockers) {
+if ($blockers && !is_post()) {
     render_header('Summons', [['Hearings', 'blotters/hearings.php'], ['Summons', null]], 'hearings');
     page_head('Summons cannot be printed yet', (string) $h['case_no']);
     echo '<div class="alert alert-warning"><ul class="mb-0">'; foreach ($blockers as $bl) { echo '<li>' . e($bl) . '</li>'; } echo '</ul></div>';
