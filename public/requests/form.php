@@ -37,8 +37,6 @@ if ($existingFeeRule !== null && !isset($feeRuleOptions[(int) $existingFeeRule['
     $feeRuleOptions[(int) $existingFeeRule['fee_rule_id']] = $existingFeeRule['type_name'] . ' — ' . $existingFeeRule['fee_category'] . ' / ' . $existingFeeRule['fee_tier'] . ' · ' . money($existingFeeRule['unit_rate']) . ' per unit · quantity ' . $range . ' (existing saved quote; not available for new pricing)';
 }
 $staff = []; foreach (db_all("SELECT user_id, full_name FROM users WHERE status = 'active' AND role IN ('secretary','clerk') ORDER BY full_name") as $u) { $staff[(int) $u['user_id']] = (string) $u['full_name']; }
-$visitId = get_int('visit') ?? post_int('visit_id');
-$visit = $visitId !== null ? db_one('SELECT visit_id, visitor_name FROM visitor_log WHERE visit_id = ?', [$visitId]) : null;
 $residentId = $ex ? (int) $ex['resident_id'] : (get_int('resident') ?? post_int('resident_id'));
 $resident = $residentId !== null ? db_one('SELECT resident_id, last_name, first_name, middle_name, suffix, residency_status, archived_at FROM residents WHERE resident_id = ?', [$residentId]) : null;
 if ($resident !== null && $resident['archived_at'] !== null) { $resident = null; }
@@ -184,7 +182,7 @@ if (is_post() && $resident !== null) {
     }
 
     if (!$errors) {
-        $rid = db_transaction(function () use ($v, $pricing, $ex, $resident, $visit, $file): int {
+        $rid = db_transaction(function () use ($v, $pricing, $ex, $resident, $file): int {
             $assigned = $v['assigned_to'] !== '' ? (int) $v['assigned_to'] : null;
             if ($ex) {
                 db_exec('UPDATE document_requests
@@ -201,10 +199,10 @@ if (is_post() && $resident !== null) {
             }
             $ref = new_request_reference();
             db_exec('INSERT INTO document_requests
-                     (reference_no, visit_id, resident_id, type_id, purpose, assigned_to, requirements_status, requirements_note,
+                     (reference_no, resident_id, type_id, purpose, assigned_to, requirements_status, requirements_note,
                       fee_rule_id, fee_category_snapshot, fee_tier_snapshot, fee_quantity, fee_unit_rate, quoted_fee_amount, requested_at, created_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)',
-                [$ref, $visit['visit_id'] ?? null, $resident['resident_id'], (int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)',
+                [$ref, $resident['resident_id'], (int) $v['type_id'], $v['purpose'], $assigned, $v['requirements_status'], $v['requirements_note'] !== '' ? $v['requirements_note'] : null,
                  $pricing['fee_rule_id'], $pricing['fee_category_snapshot'], $pricing['fee_tier_snapshot'], $pricing['fee_quantity'], $pricing['fee_unit_rate'], $pricing['quoted_fee_amount'], audit_actor()['user_id'] ?? null]);
             $new = (int) db()->lastInsertId();
             db_exec("INSERT INTO request_status_history
@@ -232,17 +230,17 @@ render_header($title, [['Request Tracker', 'requests/index.php'], [$title, null]
 page_head($title, $resident ? 'For ' . resident_name($resident) . ($resident['residency_status'] === 'Relocated' ? ' (relocated resident)' : '') : 'First find the resident.');
 echo errors_box($errors);
 if ($resident === null) {
-    $q = get_str('q') !== '' ? get_str('q') : (string) ($visit['visitor_name'] ?? '');
+    $q = get_str('q');
     $searchFilters = resident_filters(['q' => $q, 'purok' => '', 'status' => '', 'type' => '', 'show' => ''], false);
     $found = $q !== '' ? resident_search($searchFilters, 10, 0)[0] : [];
     card_start('Find the resident', 'Search by name, Resident ID, address or email. Purok is shown in each result.');
-    echo '<form method="get" action="' . e(base_url('requests/form.php')) . '" class="filters px-0 border-0">' . ($visit ? '<input type="hidden" name="visit" value="' . (int) $visit['visit_id'] . '">' : '')
+    echo '<form method="get" action="' . e(base_url('requests/form.php')) . '" class="filters px-0 border-0">'
        . '<div><label class="form-label" for="q">Resident name, ID, address or email</label><input class="form-control" id="q" name="q" value="' . e($q) . '" maxlength="80" required autofocus></div><div><button class="btn btn-primary" type="submit">Search</button></div></form>';
     if ($q !== '' && !$found) { echo empty_state('bi-person-x', 'No resident matches. Register the resident first.') . (can('residents.add') ? '<p class="text-center">' . btn_link('residents/form.php', 'Register resident', 'btn-light border') . '</p>' : ''); }
     foreach ($found as $r) {
         $details = trim((string) ($r['resident_no'] ?? 'Resident ID not assigned') . ' · ' . (string) ($r['address'] ?? 'Address not recorded') . ' · ' . (string) ($r['purok'] ?? 'Purok not assigned'));
         echo '<div class="d-flex justify-content-between align-items-center border-bottom py-2"><div><strong>' . e(resident_name($r)) . '</strong><div class="small text-muted">' . e($details) . '</div></div>'
-            . '<a class="btn btn-sm btn-primary" href="' . e(base_url('requests/form.php?resident=' . (int) $r['resident_id'] . ($visit ? '&visit=' . (int) $visit['visit_id'] : ''))) . '">Select</a></div>';
+            . '<a class="btn btn-sm btn-primary" href="' . e(base_url('requests/form.php?resident=' . (int) $r['resident_id'])) . '">Select</a></div>';
     }
     card_end();
 } else {
@@ -256,7 +254,7 @@ if ($resident === null) {
             echo '</div>';
         }
     }
-    echo '<form method="post" enctype="multipart/form-data" action="' . e($action) . '" class="needs-validation" novalidate autocomplete="off">' . csrf_field() . '<input type="hidden" name="resident_id" value="' . (int) $resident['resident_id'] . '">' . ($visit ? '<input type="hidden" name="visit_id" value="' . (int) $visit['visit_id'] . '">' : '') . '<div class="row">';
+    echo '<form method="post" enctype="multipart/form-data" action="' . e($action) . '" class="needs-validation" novalidate autocomplete="off">' . csrf_field() . '<input type="hidden" name="resident_id" value="' . (int) $resident['resident_id'] . '">' . '<div class="row">';
     if (!$types) { echo '<div class="col-12 alert alert-warning">No document types are available. Ask the Secretary to set them up in Settings.</div>'; }
     echo f_select('type_id', 'Document', $types, $v['type_id'], ['required' => true, 'blank' => 'Select a document']);
     echo f_select('fee_rule_id', 'Approved fee category / tier', $feeRuleOptions, $v['fee_rule_id'], [
