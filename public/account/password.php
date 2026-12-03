@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 
 $user = require_login(true);
 $errors = [];
+$failureAuditReason = 'Validation failed';
 
 if (is_post()) {
     require_csrf();
@@ -42,10 +43,10 @@ if (is_post()) {
             redirect('dashboard.php');
         } catch (DomainException $passwordError) {
             $errors[] = $passwordError->getMessage();
-            audit_best_effort('password_change_failed', 'Auth', 'Failed', 'Password change rejected because account state changed.');
+            $failureAuditReason = 'Password change rejected because account state changed.';
         }
     }
-    audit_best_effort('password_change_failed', 'Auth', 'Failed', 'Validation failed');
+    audit_best_effort('password_change_failed', 'Auth', 'Failed', $failureAuditReason);
 }
 $forced = get_str('m') === 'forced' || (int) $user['must_change_password'] === 1;
 
