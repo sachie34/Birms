@@ -171,6 +171,18 @@ function run_b3(array $S, string $base): void
         $archive = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'archive']);
         $archivedAt = db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]);
+        $archiveAuditBeforeRepeat = (int) db_val(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_archived' AND entity_id = ?",
+            [$residentId]
+        );
+        $repeatArchive = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
+            ['id' => (string) $residentId, 'action' => 'archive']);
+        $repeatArchiveSafe = $repeatArchive['status'] === 302
+            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === $archivedAt
+            && (int) db_val(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_archived' AND entity_id = ?",
+                [$residentId]
+            ) === $archiveAuditBeforeRepeat;
         $clerkArchivedView = $clk->get('/residents/view.php?id=' . $residentId);
         $adminArchivedList = $adm->get('/residents/index.php?q=ZZBThree&show=archived');
         $secretaryRestore = post_as($sec, '/residents/view.php?id=' . $residentId, '/residents/action.php',
@@ -178,6 +190,18 @@ function run_b3(array $S, string $base): void
         $stillArchived = db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) !== null;
         $adminRestore = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'restore']);
+        $restoreAuditBeforeRepeat = (int) db_val(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_restored' AND entity_id = ?",
+            [$residentId]
+        );
+        $repeatRestore = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
+            ['id' => (string) $residentId, 'action' => 'restore']);
+        $repeatRestoreSafe = $repeatRestore['status'] === 302
+            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null
+            && (int) db_val(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_restored' AND entity_id = ?",
+                [$residentId]
+            ) === $restoreAuditBeforeRepeat;
         record('B3-8', 'Admin archives and restores resident records; other roles cannot perform directory write actions',
             $deniedArchive['status'] === 403
             && $archive['status'] === 302
@@ -187,7 +211,9 @@ function run_b3(array $S, string $base): void
             && $secretaryRestore['status'] === 403
             && $stillArchived
             && $adminRestore['status'] === 302
-            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null);
+            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null
+            && $repeatArchiveSafe
+            && $repeatRestoreSafe);
 
         $residentAuditActions = ['resident_created', 'resident_updated', 'resident_status_changed', 'resident_archived', 'resident_restored'];
         $missingResidentAudit = [];
