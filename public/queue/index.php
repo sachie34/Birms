@@ -39,7 +39,7 @@ echo '<div class="d-flex justify-content-end mb-3"><a class="btn btn-light borde
 
 foreach ($snapshots as $service => $snapshot) {
     $current = $snapshot['current_number'];
-    $serviceWaitingEntries = $waitingEntries[$service];
+    $serviceWaitingEntries = $waitingEntries[$service] ?? [];
     card_start($service . ' queue', 'Today: ' . date('F j, Y'));
     echo '<div class="row g-3 mb-3">';
     echo '<div class="col-md-4"><div class="border rounded p-3 h-100"><div class="small text-muted">Now serving</div><div class="display-5 fw-bold">' . ($current === null ? '—' : (int) $current) . '</div></div></div>';
