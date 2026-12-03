@@ -11,6 +11,7 @@ function schema_norm_default(?string $d): string
 {
     if ($d === null) { return 'NULL'; }
     $d = strtolower(trim($d, "'\" "));
+    if ($d === 'null') { return 'NULL'; }
     return str_replace('current_timestamp()', 'current_timestamp', $d);
 }
 function schema_norm_extra(string $e): string
