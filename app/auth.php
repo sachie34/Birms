@@ -150,15 +150,53 @@ function attempt_login(string $username, string $password): string
         audit_best_effort('login_refused', 'Auth', 'Failed', 'Inactive account: ' . $username, $username);
         return 'invalid';
     }
+
+    // Recheck under a row lock. The account may have been reset or deactivated
+    // after the initial timing-safe password check above.
+    $authenticatedUser = db_transaction(function () use ($username, $password): ?array {
+        $current = db_one(
+            'SELECT user_id, username, password_hash, status FROM users WHERE username = ? FOR UPDATE',
+            [$username]
+        );
+        if ($current === null || $current['status'] !== 'active'
+            || !password_verify($password, (string) $current['password_hash'])) {
+            return null;
+        }
+
+        if (password_needs_rehash((string) $current['password_hash'], PASSWORD_DEFAULT)) {
+            db_exec(
+                'UPDATE users SET password_hash = ? WHERE user_id = ?',
+                [password_hash($password, PASSWORD_DEFAULT), (int) $current['user_id']]
+            );
+        }
+        db_exec('UPDATE users SET last_login_at = NOW() WHERE user_id = ?', [(int) $current['user_id']]);
+        login_clear_failures((string) $current['username']);
+        audit(
+            'login',
+            'Auth',
+            'Success',
+            'Signed in',
+            'user',
+            (int) $current['user_id'],
+            (string) $current['username'],
+            (int) $current['user_id']
+        );
+        return $current;
+    });
+
+    if ($authenticatedUser === null) {
+        login_record_failure($username, $ip);
+        audit_best_effort('login_failed', 'Auth', 'Failed', 'Credentials changed during sign-in for: ' . mb_substr_safe($username, 50), mb_substr_safe($username, 50));
+        return 'invalid';
+    }
+
     session_boot();
     session_regenerate_id(true);               // new session id on login (prevents fixation)
-    $_SESSION = ['uid' => (int) $row['user_id'], 'last' => time(), 'csrf' => bin2hex(random_bytes(32))];
-    login_clear_failures($username);
-    if (password_needs_rehash($row['password_hash'], PASSWORD_DEFAULT)) {
-        db_exec('UPDATE users SET password_hash = ? WHERE user_id = ?', [password_hash($password, PASSWORD_DEFAULT), $row['user_id']]);
-    }
-    db_exec('UPDATE users SET last_login_at = NOW() WHERE user_id = ?', [$row['user_id']]);
-    audit('login', 'Auth', 'Success', 'Signed in', 'user', (int) $row['user_id'], $row['username'], (int) $row['user_id']);
+    $_SESSION = [
+        'uid' => (int) $authenticatedUser['user_id'],
+        'last' => time(),
+        'csrf' => bin2hex(random_bytes(32)),
+    ];
     return 'ok';
 }
 
