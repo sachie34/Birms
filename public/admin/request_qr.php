@@ -10,7 +10,6 @@ $relativePath = base_url('kiosk/index.php');
 render_header('Resident Self-Service QR', [['Administration', null], ['Resident Self-Service QR', null]], 'request_qr');
 page_head('Resident Self-Service QR', 'Print this shared QR code and post it at the barangay hall or kiosk. It opens one public service menu for document requests, blotter reports, venue reservations, queue tickets and request tracking. Each resident must verify their identity before accessing personal services.');
 ?>
-<link rel="stylesheet" href="<?= e(base_url('assets/css/request_qr.css')) ?>">
 <div class="row g-3">
   <div class="col-lg-7">
     <div class="card-b">
@@ -40,5 +39,4 @@ page_head('Resident Self-Service QR', 'Print this shared QR code and post it at 
   </div>
 </div>
 <script defer src="<?= e(base_url('assets/vendor/qrcodejs/qrcode.min.js')) ?>"></script>
-<script defer src="<?= e(base_url('assets/js/request_qr.js')) ?>"></script>
 <?php render_footer(); ?>
