@@ -132,7 +132,6 @@ function queue_issue_number(
             (int) $entry['queue_number'],
             'queue_issued',
             'Your queue number is ' . (int) $entry['queue_number'] . ' for ' . $service . '. Please watch the queue display.',
-            $preference
         );
     }
     return $entry;
@@ -146,7 +145,7 @@ function queue_notify_ticket_issued(int $queueId): void
     }
     try {
         $entry = db_one(
-            'SELECT service, queue_number, resident_id, notification_preference
+            'SELECT service, queue_number, resident_id
              FROM queue_entries WHERE queue_id = ?',
             [$queueId]
         );
@@ -157,7 +156,6 @@ function queue_notify_ticket_issued(int $queueId): void
             (int) $entry['queue_number'],
             'queue_issued',
             'Your queue number is ' . (int) $entry['queue_number'] . ' for ' . (string) $entry['service'] . '. Please watch the queue display.',
-            (string) ($entry['notification_preference'] ?? 'email')
         );
     } catch (Throwable $notificationError) {
         error_log('BIRMS queue issue notification lookup failed for queue #' . $queueId . ': ' . get_class($notificationError));
@@ -173,13 +171,12 @@ function queue_dispatch_resident_notification(
     int $number,
     string $event,
     string $message,
-    ?string $preferenceOverride = null
 ): void {
     if (db()->inTransaction()) {
         throw new LogicException('Queue notifications cannot be dispatched inside a database transaction.');
     }
     try {
-        queue_enqueue_notifications($residentId, $service, $number, $event, $message, $preferenceOverride);
+        queue_enqueue_notifications($residentId, $service, $number, $event, $message);
     } catch (Throwable $notificationError) {
         error_log('BIRMS queue notification failed for resident #' . $residentId . ', ' . $service . ' #' . $number
             . ': ' . get_class($notificationError) . ': ' . $notificationError->getMessage());
@@ -195,7 +192,6 @@ function queue_enqueue_notifications(
     int $number,
     string $event,
     string $message,
-    ?string $preferenceOverride = null
 ): void {
     if (db()->inTransaction()) {
         throw new LogicException('Queue notification outbox rows and provider calls must be created after the service transaction commits.');
@@ -236,7 +232,7 @@ function queue_call_next(string $service): ?array
             throw new RuntimeException('Serve, skip or cancel the current called number before calling the next one.');
         }
         $next = db_one(
-            'SELECT queue_id, queue_number, resident_id, reference_no, notification_preference FROM queue_entries
+            'SELECT queue_id, queue_number, resident_id, reference_no FROM queue_entries
              WHERE service = ? AND queue_date = ? AND status = \'Waiting\'
              ORDER BY queue_number LIMIT 1 FOR UPDATE',
             [$service, $today]
@@ -250,7 +246,7 @@ function queue_call_next(string $service): ?array
         if ($changed !== 1) { throw new RuntimeException('The queue entry changed before it could be called. Refresh and try again.'); }
         audit('queue_number_called', 'Queue', 'Success', $service . ' queue #' . (int) $next['queue_number'] . ' called', 'queue_entry', (int) $next['queue_id']);
         $near = db_one(
-            'SELECT queue_number, resident_id, notification_preference FROM queue_entries
+            'SELECT queue_number, resident_id FROM queue_entries
              WHERE service = ? AND queue_date = ? AND status = \'Waiting\'
              ORDER BY queue_number LIMIT 1',
             [$service, $today]
@@ -266,7 +262,6 @@ function queue_call_next(string $service): ?array
             (int) $called['resident_id'], $service, (int) $called['queue_number'],
             'queue_called',
             'Your queue number ' . (int) $called['queue_number'] . ' for ' . $service . ' is now being called. Please proceed to the counter.',
-            (string) ($called['notification_preference'] ?? 'email')
         );
     }
     if ($near !== null && !empty($near['resident_id'])) {
@@ -274,7 +269,6 @@ function queue_call_next(string $service): ?array
             (int) $near['resident_id'], $service, (int) $near['queue_number'],
             'queue_near',
             'Your queue number ' . (int) $near['queue_number'] . ' for ' . $service . ' is next after the number now being served. Please get ready.',
-            (string) ($near['notification_preference'] ?? 'email')
         );
     }
     return $called;
