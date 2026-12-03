@@ -127,7 +127,7 @@ function run_b17(array $S, string $base): void
             $valid, 'tables=' . count($parsed['tables']) . '; insert statements=' . count($parsed['inserts']));
 
         $partialColumnSql = preg_replace_callback(
-            '/(INSERT INTO `settings` ()([^)]*)() VALUES )/i',
+            '/(INSERT INTO \\x60settings\\x60\\s*\\()([^)]*)(\\)\\s+VALUES\\s+)/i',
             static function (array $match): string {
                 $columns = preg_split('/,\s*/', trim($match[2])) ?: [];
                 return count($columns) > 1
@@ -147,7 +147,7 @@ function run_b17(array $S, string $base): void
             }
         }
         record(
-            'B17-14',
+            'B17-16',
             'Restore rejects an INSERT that omits columns instead of silently filling them with defaults',
             $partialColumnsRejected
         );
