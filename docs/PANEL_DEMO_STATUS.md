@@ -91,7 +91,7 @@ These localhost URLs work only on the server PC. A phone must use the server's L
 
 ## 6. Automated verification evidence
 
-The current cleanup application/test commit `d89f55a1784c6547bca5f4fa4ece4be0174118fb` passed GitHub Actions run [47129901179](https://github.com/sachie34/Birms/actions/runs/47129901179) across all eight PHP/MariaDB combinations. This run includes the current source and regression-test changes. Check the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup) before installing the latest candidate:
+The current cleanup application/test commit `8256c7b9b009ce14994a36f26a7cd6ea4ca8265d` passed GitHub Actions run [47135440560](https://github.com/sachie34/Birms/actions/runs/47135440560) across all eight PHP/MariaDB combinations. This run includes the current source and regression-test changes. Check the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup) before installing the latest candidate:
 
 - PHP 8.3, 8.4, 8.5 and 8.6;
 - MariaDB 10.4 and 10.11;
