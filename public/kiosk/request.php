@@ -5,7 +5,6 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 $resident = kiosk_require_resident();
 $types = db_all('SELECT type_id, name FROM document_types WHERE is_active = 1 ORDER BY sort_order, name');
 $errors = [];
-$selectedNotificationPreference = queue_resolve_notification_preference(null, (string) ($resident['notification_preference'] ?? 'email'));
 
 if (is_post()) {
     require_csrf();
@@ -60,7 +59,7 @@ echo '<section class="kiosk-card"><form method="post" action="' . e(base_url('ki
 foreach ($types as $type) { echo '<option value="' . (int) $type['type_id'] . '">' . e((string) $type['name']) . '</option>'; }
 echo '</select></div><div class="kiosk-field"><label for="purpose">Purpose</label><textarea id="purpose" name="purpose" maxlength="255" rows="3" required></textarea></div>'
     . '<div class="kiosk-field"><label for="notification_preference">How should we notify you?</label><select id="notification_preference" name="notification_preference" required>'
-    . queue_notification_preference_options($selectedNotificationPreference)
+    . queue_notification_preference_options()
     . '</select><p class="kiosk-helper">Email is the only notification option. You can also check your request status at the barangay office.</p></div>'
     . '<button class="kiosk-primary" type="submit">Submit document request</button></form>'
     . '<a class="kiosk-secondary-link" href="' . e(base_url('kiosk/index.php')) . '">Back to home</a></section>';
