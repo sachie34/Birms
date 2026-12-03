@@ -197,6 +197,21 @@ function run_b8(array $S, string $base): void
         $freeIssuanceId = null;
         if ($requestId !== null) {
             db_exec("UPDATE document_requests SET status = 'Ready', requirements_status = 'Complete' WHERE request_id = ?", [$requestId]);
+            db_exec('UPDATE residents SET archived_at = NOW() WHERE resident_id = ?', [$residentId]);
+            $archivedDraftRejected = false;
+            try {
+                certificate_draft_create($requestId);
+            } catch (InvalidArgumentException $archivedDraftError) {
+                $archivedDraftRejected = str_contains($archivedDraftError->getMessage(), 'archived');
+            }
+            $archivedDraftCount = (int) db_val('SELECT COUNT(*) FROM certificate_drafts WHERE request_id = ?', [$requestId]);
+            db_exec('UPDATE residents SET archived_at = NULL WHERE resident_id = ?', [$residentId]);
+            record(
+                'B8-19',
+                'Certificate draft generation refuses archived residents and creates no draft record',
+                $archivedDraftRejected && $archivedDraftCount === 0
+            );
+
             $freePost = $clk->post('/certificates/issue.php?request=' . $requestId, [
                 '_csrf' => $clk->token('/certificates/issue.php?request=' . $requestId),
                 'request_id' => (string) $requestId, 'or_number' => '',
