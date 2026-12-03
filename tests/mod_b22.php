@@ -562,7 +562,8 @@ function run_b22(array $S, string $base): void
             && $statusRow['recipient'] === $email
             && $statusRow['event_type'] === 'b22_email_only_test'
             && $statusRow['reference_no'] === $statusReference
-            && $statusNotice['email'] === 'queued',
+            && $statusNotice['email'] === 'queued'
+            && !array_key_exists('sms', $statusNotice),
             'email=' . $statusNotice['email']
         );
 
