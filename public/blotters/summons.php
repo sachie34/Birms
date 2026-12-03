@@ -27,17 +27,58 @@ if (is_post()) {
     if (post_str('do') !== 'record_print') { abort(400, 'Unknown print action.'); }
     require_permission('hearings.add');
     if ($blockers) { abort(422, 'This summons cannot be printed yet.'); }
-    $counted = true;
-    $summonsCount = (int) $h['summons_count'];
-    if ($counted) {
+    try {
+        // Match hearing-action lock order: case first, then hearing. A finalized case cannot
+        // receive a new summons-print event from a page that was opened earlier.
         $summonsCount = db_transaction(function () use ($h): int {
-            db_exec('UPDATE hearings SET summons_count = summons_count + 1 WHERE hearing_id = ?', [$h['hearing_id']]);
-            audit('summons_printed', 'Blotter', 'Success', $h['case_no'] . ': summons printed for hearing of ' . date('j M Y g:i A', strtotime((string) $h['scheduled_at'])), 'blotter', (int) $h['blotter_id']);
-            return (int) db_val('SELECT summons_count FROM hearings WHERE hearing_id = ?', [(int) $h['hearing_id']]);
+            $caseRow = db_one(
+                'SELECT blotter_id, case_no, msit_status, archived_at FROM blotters WHERE blotter_id = ? FOR UPDATE',
+                [(int) $h['blotter_id']]
+            );
+            $hearingRow = db_one(
+                'SELECT hearing_id, blotter_id, scheduled_at, status FROM hearings WHERE hearing_id = ? FOR UPDATE',
+                [(int) $h['hearing_id']]
+            );
+            if ($caseRow === null || $hearingRow === null
+                || (int) $hearingRow['blotter_id'] !== (int) $h['blotter_id']) {
+                throw new DomainException('The case or hearing is no longer available. Reload the page.');
+            }
+            if (!case_is_open($caseRow)) {
+                throw new DomainException('A summons cannot be printed after the case has been resolved, dismissed or archived.');
+            }
+            if ($hearingRow['status'] !== 'Scheduled') {
+                throw new DomainException('A summons can only be printed for a hearing that is still Scheduled.');
+            }
+
+            $updated = db_exec(
+                "UPDATE hearings SET summons_count = summons_count + 1
+                 WHERE hearing_id = ? AND status = 'Scheduled'",
+                [(int) $hearingRow['hearing_id']]
+            );
+            if ($updated !== 1) {
+                throw new DomainException('The hearing changed before the print event could be recorded. Reload the page.');
+            }
+            $count = (int) db_val('SELECT summons_count FROM hearings WHERE hearing_id = ?', [(int) $hearingRow['hearing_id']]);
+            audit(
+                'summons_printed',
+                'Blotter',
+                'Success',
+                $caseRow['case_no'] . ': summons printed for hearing of '
+                    . date('j M Y g:i A', strtotime((string) $hearingRow['scheduled_at'])),
+                'blotter',
+                (int) $caseRow['blotter_id']
+            );
+            return $count;
         });
+    } catch (DomainException $printError) {
+        http_response_code(409);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ok' => false, 'error' => $printError->getMessage()], JSON_THROW_ON_ERROR);
+        exit;
     }
+
     header('Content-Type: application/json; charset=UTF-8');
-    echo json_encode(['ok' => true, 'counted' => $counted, 'summons_count' => $summonsCount], JSON_THROW_ON_ERROR);
+    echo json_encode(['ok' => true, 'counted' => true, 'summons_count' => $summonsCount], JSON_THROW_ON_ERROR);
     exit;
 }
 $asset = fn(string $p): string => e(base_url('assets/' . $p));
