@@ -282,20 +282,55 @@ function run_b6(array $S, string $base): void
     $wording = "You are summoned to appear at {{venue}} on {{hearing_date}} at {{hearing_time}} regarding case {{case_no}}.\nRespondent: {{respondent_names}}.\n<b>Bring a valid ID</b>";
     $w2 = $saveW($sec, $wording);
     $w3 = $saveW($adm, $wording);
+    $sumPath = '/blotters/summons.php?id=' . $C1;
+    $printSummons = static function (Http $session) use ($sumPath, $C1): array {
+        return $session->post($sumPath, [
+            '_csrf' => $session->token('/dashboard.php'),
+            'do' => 'record_print',
+            'preview_scheduled_at' => (string) db_val('SELECT scheduled_at FROM hearings WHERE hearing_id = ?', [$C1]),
+            'preview_venue' => (string) db_val('SELECT venue FROM hearings WHERE hearing_id = ?', [$C1]),
+        ]);
+    };
+
+    // A preview must not count as printed if the hearing is rescheduled before the user presses Print.
+    $stalePreview = $sumPage($sec, $C1);
+    preg_match('/name="_csrf" value="([a-f0-9]{64})"/', $stalePreview['body'], $staleTokenMatch);
+    $staleToken = (string) ($staleTokenMatch[1] ?? '');
+    $previewScheduledAt = (string) db_val('SELECT scheduled_at FROM hearings WHERE hearing_id = ?', [$C1]);
+    $previewVenue = (string) db_val('SELECT venue FROM hearings WHERE hearing_id = ?', [$C1]);
+    $newScheduledAt = date('Y-m-d H:i:s', strtotime($previewScheduledAt . ' + 1 hour'));
+    $stalePrintCountBefore = $cnt($C1);
+    db_exec('UPDATE hearings SET scheduled_at = ? WHERE hearing_id = ?', [$newScheduledAt, $C1]);
+    try {
+        $stalePrint = $sec->post($sumPath, [
+            '_csrf' => $staleToken,
+            'do' => 'record_print',
+            'preview_scheduled_at' => $previewScheduledAt,
+            'preview_venue' => $previewVenue,
+        ]);
+    } finally {
+        db_exec('UPDATE hearings SET scheduled_at = ? WHERE hearing_id = ?', [$previewScheduledAt, $C1]);
+    }
+    $stalePrintSafe = $staleToken !== ''
+        && str_contains($stalePreview['body'], 'name="preview_scheduled_at"')
+        && str_contains($stalePreview['body'], 'name="preview_venue"')
+        && $stalePrint['status'] === 409
+        && str_contains((string) $stalePrint['body'], 'changed after this summons preview')
+        && $cnt($C1) === $stalePrintCountBefore;
+
     $sp0 = $audit('summons_printed');   // audit rows persist between runs, so count from here
     $countBeforeViews = $cnt($C1);
     $p1 = $sumPage($sec, $C1); $c1 = $cnt($C1); $p2 = $sumPage($cap, $C1); $p3 = $sumPage($clk, $C1); $c2 = $cnt($C1); $p4 = $sumPage($adm, $C1); $c3 = $cnt($C1);
-    $sumPath = '/blotters/summons.php?id=' . $C1;
-    $secPrint = $sec->post($sumPath, ['_csrf' => $sec->token($sumPath), 'do' => 'record_print']);
-    $capPrint = $cap->post($sumPath, ['_csrf' => $cap->token($sumPath), 'do' => 'record_print']);
-    $clkPrint = $clk->post($sumPath, ['_csrf' => $clk->token($sumPath), 'do' => 'record_print']);
-    $admPrint = $adm->post($sumPath, ['_csrf' => $adm->token($sumPath), 'do' => 'record_print']);
+    $secPrint = $printSummons($sec);
+    $capPrint = $printSummons($cap);
+    $clkPrint = $printSummons($clk);
+    $admPrint = $printSummons($adm);
 
     $summonsCaseId = (int) db_val('SELECT blotter_id FROM hearings WHERE hearing_id = ?', [$C1]);
     $previousCaseStatus = (string) db_val('SELECT msit_status FROM blotters WHERE blotter_id = ?', [$summonsCaseId]);
     $countBeforeClosedCaseAttempt = $cnt($C1);
     db_exec("UPDATE blotters SET msit_status = 'Resolved' WHERE blotter_id = ?", [$summonsCaseId]);
-    $closedCasePrint = $sec->post($sumPath, ['_csrf' => $sec->token($sumPath), 'do' => 'record_print']);
+    $closedCasePrint = $printSummons($sec);
     $closedCasePrintSafe = $closedCasePrint['status'] === 409
         && str_contains((string) $closedCasePrint['body'], 'cannot be printed after the case')
         && $cnt($C1) === $countBeforeClosedCaseAttempt;
@@ -322,7 +357,14 @@ function run_b6(array $S, string $base): void
         && $secPrint['status'] === 200 && str_contains($secPrint['body'], '"counted":true')
         && $admPrint['status'] === 200 && str_contains($admPrint['body'], '"counted":true')
         && $closedCasePrintSafe
+        && $stalePrintSafe
         && $countAfterPrints === $countBeforeViews + 2 && $audit('summons_printed') === $sp0 + 2);
+    record(
+        'B6-24',
+        'A summons print action is rejected when the hearing date/time or venue changed after the preview was opened',
+        $stalePrintSafe,
+        'HTTP=' . $stalePrint['status'] . '; print count unchanged=' . ($cnt($C1) === $stalePrintCountBefore ? 'yes' : 'no')
+    );
 
     /* ---- CSRF, methods, odd input, XSS ---- */
     $snap = [$status($A), $nPart($A), $nHear($A), $cases()]; $nt = [];
