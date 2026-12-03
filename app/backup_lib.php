@@ -23,7 +23,7 @@ function backup_write_sql_export($out, array $tableNames): void
 {
     if (!is_resource($out)) { throw new InvalidArgumentException('A writable backup stream is required.'); }
     $write = static function (string $line) use ($out): void {
-        if (fwrite($out, $line . "\n") === false) { throw new RuntimeException('Could not write the SQL backup.'); }
+        backup_write_all($out, $line . "\n");
     };
     $write('-- BIRMS SQL backup');
     $write('-- Generated: ' . date('c'));
@@ -917,15 +917,19 @@ function backup_full_target_details(string $relative, bool $createDirectories = 
     return ['path' => $target, 'exists' => is_file($target)];
 }
 
-/** Write all bytes, handling partial fwrite results. */
-function backup_full_write_stream($stream, string $bytes): void
+/** Write every byte to a stream, continuing when fwrite() reports a partial write. */
+function backup_write_all($stream, string $bytes): void
 {
+    if (!is_resource($stream)) {
+        throw new InvalidArgumentException('A writable backup stream is required.');
+    }
+
     $offset = 0;
     $length = strlen($bytes);
     while ($offset < $length) {
         $written = fwrite($stream, substr($bytes, $offset));
         if ($written === false || $written === 0) {
-            throw new RuntimeException('A staged private file could not be written completely.');
+            throw new RuntimeException('The backup stream could not be written completely.');
         }
         $offset += $written;
     }
@@ -1063,7 +1067,7 @@ function backup_full_archive_stage(string $archivePath): array
                     $written += strlen($chunk);
                     if ($written > $file['size']) { throw new InvalidArgumentException('A private archive file exceeds its declared size.'); }
                     hash_update($hash, $chunk);
-                    backup_full_write_stream($output, $chunk);
+                    backup_write_all($output, $chunk);
                 }
             } finally {
                 fclose($input);
