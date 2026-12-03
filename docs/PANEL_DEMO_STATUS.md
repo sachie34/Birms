@@ -6,11 +6,11 @@
 **Controlling requirements:** `BRMS_SRS_Revised.docx`  
 **Defense preparation:** [Timed demo run sheet](PANEL_DEMO_RUNSHEET.md) · [Panel questions and suggested answers](PANEL_DEFENSE_QA.md)
 
- > **Important:** Candidate CI run [47086802630](https://github.com/sachie34/Birms/actions/runs/47086802630) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs. The completed job logs include 284 PASS / 0 FAIL / 0 NOT TESTED module checks, base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
+> **Important:** Candidate CI run [47086802630](https://github.com/sachie34/Birms/actions/runs/47086802630) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs. The completed job logs include 284 PASS / 0 FAIL / 0 NOT TESTED module checks, base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
 
 ## 1. What the current candidate demonstrates
 
-BIRMS is a browser-based Barangay Information and Records Management System. The current main-branch build provides a resident QR/kiosk entry point and separate service workflows for Documents, Blotter and Venue, supported by individual service queues, staff processing, reports, audit history and protected backup/restore.
+BIRMS is a browser-based Barangay Information and Records Management System. The current cleanup candidate provides a resident QR/kiosk entry point and separate service workflows for Documents, Blotter and Venue, supported by individual service queues, staff processing, reports, audit history and protected backup/restore.
 
 Resident notifications are **email-only**. Active SMS provider adapters, SMS sending and SMS administration are not available in this build. Historical SMS tables/records remain only for compatibility and audit preservation.
 
