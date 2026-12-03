@@ -2,7 +2,7 @@
 
 **Application:** BIRMS — Barangay Information and Records Management System  
 **Repository:** https://github.com/sachie34/Birms  
-**Current combined release candidate:** `release/msit-demo-ready` (draft PR #48; not production-approved)  
+**Current merged MSIT baseline:** `main` (PR #48 merged). **Optional cleanup candidate:** `cleanup` (draft PR #50; not merged and not production-approved).  
 **Controlling requirements:** `BRMS_SRS_Revised.docx`  
 **Target:** Windows Server/office PC with Apache, PHP and MariaDB/MySQL on a private barangay LAN
 
