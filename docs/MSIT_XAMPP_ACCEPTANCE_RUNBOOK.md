@@ -1,14 +1,14 @@
 # MSIT Branch — XAMPP and Role Acceptance Runbook
 
 **Repository:** [sachie34/Birms](https://github.com/sachie34/Birms)  
-**Release candidate:** `release/msit-demo-ready` (draft PR #48; not merged)  
-**Review record:** [PR #48 — combined deployment and MSIT demo release](https://github.com/sachie34/Birms/pull/48) is open as a draft  
-**Validated application-code commit:** `34dc0c73930a4017ba8e8ca86808fbda8059fc95`  
+**Merged MSIT demo baseline:** `main` (PR #48 merged). **Optional cleanup candidate:** `cleanup` (draft PR #50; not merged).  
+**Release record:** [PR #48 — combined deployment and MSIT demo release](https://github.com/sachie34/Birms/pull/48) is merged. [PR #50 — conservative cleanup](https://github.com/sachie34/Birms/pull/50) remains a draft.  
+**Merged release baseline:** main commit `230569b17168058d4b408331a353c3145fac2b07`. The optional cleanup branch adds conservative application/schema-check refactors and updated panel-demo guides.  
 **Controlling requirements:** `BRMS_SRS_Revised.docx` (revised MSIT SRS)
 
-> This runbook describes the combined candidate on `release/msit-demo-ready`, not the current `main` branch. Download the [release/msit-demo-ready ZIP](https://github.com/sachie34/Birms/archive/refs/heads/release/msit-demo-ready.zip) when preparing to test this candidate. PR #48 remains a draft; the candidate is not merged into `main`.
+ > This runbook describes the merged MSIT baseline on `main`. Download the [main ZIP](https://github.com/sachie34/Birms/archive/refs/heads/main.zip) for the merged release. To test the optional cleanup candidate, download the [cleanup ZIP](https://github.com/sachie34/Birms/archive/refs/heads/cleanup.zip) and verify the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup); PR #50 is still a draft and is not merged.
 >
-> The combined application-code commit `34dc0c73930a4017ba8e8ca86808fbda8059fc95` passed hosted CI run [45489464306](https://github.com/sachie34/Birms/actions/runs/45489464306): all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs passed. The integrated workflow applies and verifies migrations, runs security and module suites, applies the base and extended demo seeders, verifies both, checks idempotency, and re-runs the base verifier after extension. Documentation-only corrections have since been committed; verify that the latest PR #48 Actions run passes on the current branch head before installing. Hosted CI is not target-PC XAMPP/browser UAT.
+> PR #48's combined deployment/demo release is merged into `main`. The optional cleanup code changes passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs in [CI run 47086802630](https://github.com/sachie34/Birms/actions/runs/47086802630), including schema checks, 284 module checks, and base/extended seed verification. Hosted CI is not target-PC XAMPP/browser UAT.
 >
 > For a real office installation, also follow [PRODUCTION_DEPLOYMENT_RUNBOOK.md](PRODUCTION_DEPLOYMENT_RUNBOOK.md). The XAMPP setup wizard provisions only the isolated working/demo database; it is not the production database procedure.
 
