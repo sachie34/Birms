@@ -128,7 +128,7 @@ foreach ([1, 73] as $invalidLength) {
     }
 }
 record(
-    'U6',
+    'U3A',
     'Temporary password generation enforces its length bounds and returns policy-compliant passwords',
     $generatedPasswordOk && $invalidPasswordLengthRejected
 );
