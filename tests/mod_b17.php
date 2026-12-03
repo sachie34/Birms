@@ -151,6 +151,14 @@ function run_b17(array $S, string $base): void
             'Restore rejects an INSERT that omits columns instead of silently filling them with defaults',
             $partialColumnsRejected
         );
+        $completeTupleAccepted = backup_restore_values_are_literals("('one', NULL, 'three')", 3);
+        $shortTupleRejected = !backup_restore_values_are_literals("('one', NULL)", 3);
+        $longTupleRejected = !backup_restore_values_are_literals("('one', NULL, 'three', 'four')", 3);
+        record(
+            'B17-15',
+            'SQL restore rejects row tuples with fewer or more values than their INSERT column list',
+            $completeTupleAccepted && $shortTupleRejected && $longTupleRejected
+        );
 
         // This row is deliberately added after the backup. A successful restore must remove it.
         db_exec('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)', [$probeKey, 'must disappear after restore']);
