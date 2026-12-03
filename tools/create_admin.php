@@ -78,6 +78,7 @@ if (!$lockAcquired) {
     die_msg('Could not acquire the first-administrator setup lock. Check for another setup process and try again.');
 }
 
+$created = false;
 try {
     $created = db_transaction(function () use ($username, $pw, $full): bool {
         $existingAdmin = db_one(
@@ -103,12 +104,12 @@ try {
         );
         return true;
     });
-
-    if (!$created) {
-        die_msg('An administrator already exists. Add users from the web page, or use --reset=username.');
-    }
 } finally {
     db_val('SELECT RELEASE_LOCK(?)', [$lockName]);
+}
+
+if (!$created) {
+    die_msg('An administrator already exists. Add users from the web page, or use --reset=username.');
 }
 
 echo "Administrator '{$username}' created. Open the system and sign in.\n";
