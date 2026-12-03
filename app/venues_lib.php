@@ -29,13 +29,16 @@ function venue_current_state(array $venue, ?DateTimeImmutable $now = null): stri
 
 function venue_reservations_overlap(int $venueId, string $date, string $start, string $end, ?int $exceptId = null): bool
 {
-    $sql = "SELECT COUNT(*) FROM venue_reservations
+    // Use a locking/current read. Reservation approval performs a non-locking owner lookup
+    // before acquiring the venue lock; under REPEATABLE READ that lookup fixes a snapshot.
+    // A plain COUNT could miss a reservation committed while approval waited for the venue.
+    $sql = "SELECT reservation_id FROM venue_reservations
             WHERE venue_id = ? AND reservation_date = ?
               AND status IN ('Pending','Approved')
               AND start_time < ? AND end_time > ?";
     $params = [$venueId, $date, $end, $start];
     if ($exceptId !== null) { $sql .= ' AND reservation_id <> ?'; $params[] = $exceptId; }
-    return (int) db_val($sql, $params) > 0;
+    return db_one($sql . ' LIMIT 1 FOR UPDATE', $params) !== null;
 }
 
 /** Convert a validated HH:MM or HH:MM:SS value to seconds since midnight. */
