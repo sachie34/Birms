@@ -23,7 +23,7 @@ function backup_write_sql_export($out, array $tableNames): void
 {
     if (!is_resource($out)) { throw new InvalidArgumentException('A writable backup stream is required.'); }
     $write = static function (string $line) use ($out): void {
-        backup_write_all($out, $line . "\n");
+        stream_write_all($out, $line . "\n", 'The SQL backup could not be written completely.');
     };
     $write('-- BIRMS SQL backup');
     $write('-- Generated: ' . date('c'));
@@ -917,24 +917,6 @@ function backup_full_target_details(string $relative, bool $createDirectories = 
     return ['path' => $target, 'exists' => is_file($target)];
 }
 
-/** Write every byte to a stream, continuing when fwrite() reports a partial write. */
-function backup_write_all($stream, string $bytes): void
-{
-    if (!is_resource($stream)) {
-        throw new InvalidArgumentException('A writable backup stream is required.');
-    }
-
-    $offset = 0;
-    $length = strlen($bytes);
-    while ($offset < $length) {
-        $written = fwrite($stream, substr($bytes, $offset));
-        if ($written === false || $written === 0) {
-            throw new RuntimeException('The backup stream could not be written completely.');
-        }
-        $offset += $written;
-    }
-}
-
 /** Validate an archive and stage its private files without using ZipArchive::extractTo(). */
 function backup_full_archive_stage(string $archivePath): array
 {
@@ -1067,7 +1049,7 @@ function backup_full_archive_stage(string $archivePath): array
                     $written += strlen($chunk);
                     if ($written > $file['size']) { throw new InvalidArgumentException('A private archive file exceeds its declared size.'); }
                     hash_update($hash, $chunk);
-                    backup_write_all($output, $chunk);
+                    stream_write_all($output, $chunk, 'A staged private file could not be written completely.');
                 }
             } finally {
                 fclose($input);

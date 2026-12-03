@@ -73,7 +73,7 @@ if ($isExport) {
         header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('X-Content-Type-Options: nosniff');
         $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
+        stream_write_all($out, "\xEF\xBB\xBF");
         $write = static function (array $row) use ($out): void {
             fputcsv($out, array_map('csv_safe_cell', $row), ',', '"', '\\');
         };

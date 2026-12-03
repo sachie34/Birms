@@ -286,6 +286,28 @@ function csv_safe_cell(mixed $value): mixed
     if (!is_string($value) || $value === '') { return $value; }
     return preg_match('/^[\x00-\x20]*[=+\-@]/', $value) === 1 ? "'" . $value : $value;
 }
+
+/**
+ * Write every byte to a writable stream, retrying when fwrite() accepts only part.
+ * A zero-byte write is treated as a failure to avoid an infinite loop.
+ */
+function stream_write_all(mixed $stream, string $bytes, string $failureMessage = 'The output stream could not be written completely.'): void
+{
+    if (!is_resource($stream)) {
+        throw new InvalidArgumentException('A writable stream is required.');
+    }
+
+    $offset = 0;
+    $length = strlen($bytes);
+    while ($offset < $length) {
+        $written = fwrite($stream, substr($bytes, $offset));
+        if ($written === false || $written === 0) {
+            throw new RuntimeException($failureMessage);
+        }
+        $offset += $written;
+    }
+}
+
 function v_username(string $u): bool       { return preg_match('/^[a-z0-9._-]{3,30}$/', $u) === 1; }
 function v_person_name(string $n): bool    { return v_len($n, 2, 100) && preg_match("/^[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*$/u", $n) === 1; }
 function v_email(string $e): bool          { return v_len($e, 3, 100) && filter_var($e, FILTER_VALIDATE_EMAIL) !== false; }

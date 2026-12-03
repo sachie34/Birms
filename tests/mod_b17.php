@@ -39,7 +39,7 @@ function run_b17(array $S, string $base): void
     if (stream_wrapper_register('birmsb17shortwrite', B17PartialWriteStream::class)) {
         $shortWriteStream = fopen('birmsb17shortwrite://payload', 'wb');
         if ($shortWriteStream !== false) {
-            backup_write_all($shortWriteStream, $shortWritePayload);
+            stream_write_all($shortWriteStream, $shortWritePayload);
             fclose($shortWriteStream);
             $shortWriteOk = B17PartialWriteStream::$written === $shortWritePayload;
         }
@@ -47,7 +47,7 @@ function run_b17(array $S, string $base): void
     }
     record(
         'B17-14',
-        'Backup stream writer retries partial writes until the complete payload is stored',
+        'Shared stream writer retries partial writes until the complete payload is stored',
         $shortWriteOk,
         'expected bytes=' . strlen($shortWritePayload) . '; written bytes=' . strlen(B17PartialWriteStream::$written)
     );
