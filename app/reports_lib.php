@@ -244,7 +244,7 @@ function report_periodic_administrative(array $range): array
     ];
 }
 
-/** Non-archived incidents filtered by incident date; current case statuses and type/Purok counts are all database-derived. */
+/** Incidents filtered by incident date; archived cases remain in totals and status breakdowns but are excluded from the resolution-rate denominator. */
 function report_blotters(array $range): array
 {
     $params = [$range['start'], $range['end']];
