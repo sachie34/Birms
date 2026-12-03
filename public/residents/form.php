@@ -123,7 +123,10 @@ if (is_post()) {
                 $current = null;
                 if ($ex !== null) {
                     $current = db_one(
-                        'SELECT * FROM residents WHERE resident_id = ? FOR UPDATE',
+                        'SELECT resident_id, resident_no, archived_at, photo_path, resident_status_id, voter_status, employment_status_id,
+                             last_name, first_name, middle_name, suffix, birthdate, sex, marital_status, address,
+                             contact_number, email_address, notification_preference, purok_id, resident_type_id
+                         FROM residents WHERE resident_id = ? FOR UPDATE',
                         [(int) $ex['resident_id']]
                     );
                     if ($current === null || $current['archived_at'] !== null) {
