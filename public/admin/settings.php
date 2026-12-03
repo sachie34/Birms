@@ -199,18 +199,47 @@ if (is_post()) {
                     break;
                 case 'fee_rule_disable':
                     $ruleId = post_int('id');
-                    $rule = $ruleId === null ? null : db_one(
-                        'SELECT fm.fee_rule_id, fm.fee_category, fm.fee_tier, fm.is_active,
-                                dt.name AS type_name
-                         FROM fee_matrix fm
-                         JOIN document_types dt ON dt.type_id = fm.type_id
-                         WHERE fm.fee_rule_id = ? FOR UPDATE',
-                        [$ruleId]
+                    $ruleOwner = $ruleId === null
+                        ? null
+                        : db_one('SELECT type_id FROM fee_matrix WHERE fee_rule_id = ?', [$ruleId]);
+
+                    // Match fee_rule_add lock order: lock the document type before its fee-rule row.
+                    $documentType = $ruleOwner === null
+                        ? null
+                        : db_one(
+                            'SELECT type_id, name FROM document_types WHERE type_id = ? FOR UPDATE',
+                            [(int) $ruleOwner['type_id']]
+                        );
+                    $rule = $ruleOwner === null || $documentType === null
+                        ? null
+                        : db_one(
+                            'SELECT fee_rule_id, fee_category, fee_tier, is_active
+                             FROM fee_matrix
+                             WHERE fee_rule_id = ? AND type_id = ? FOR UPDATE',
+                            [$ruleId, (int) $ruleOwner['type_id']]
+                        );
+
+                    if ($rule === null) {
+                        $errors[] = 'That fee rule does not exist.';
+                        throw new RuntimeException('invalid');
+                    }
+                    if ((int) $rule['is_active'] !== 1) {
+                        $errors[] = 'That fee rule is already disabled.';
+                        throw new RuntimeException('invalid');
+                    }
+
+                    db_exec(
+                        'UPDATE fee_matrix SET is_active = 0 WHERE fee_rule_id = ? AND type_id = ?',
+                        [$ruleId, (int) $ruleOwner['type_id']]
                     );
-                    if ($rule === null) { $errors[] = 'That fee rule does not exist.'; throw new RuntimeException('invalid'); }
-                    if ((int) $rule['is_active'] !== 1) { $errors[] = 'That fee rule is already disabled.'; throw new RuntimeException('invalid'); }
-                    db_exec('UPDATE fee_matrix SET is_active = 0 WHERE fee_rule_id = ?', [$ruleId]);
-                    audit('fee_rule_disabled', 'Fee Matrix', 'Success', $rule['type_name'] . ': ' . $rule['fee_category'] . ' / ' . $rule['fee_tier'] . ' disabled', 'fee_rule', (int) $ruleId);
+                    audit(
+                        'fee_rule_disabled',
+                        'Fee Matrix',
+                        'Success',
+                        $documentType['name'] . ': ' . $rule['fee_category'] . ' / ' . $rule['fee_tier'] . ' disabled',
+                        'fee_rule',
+                        (int) $ruleId
+                    );
                     flash_add('success', 'Fee rule disabled. Existing request/issuance snapshots are retained.');
                     break;
                 case 'summons_save':
