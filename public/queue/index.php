@@ -9,6 +9,10 @@ require_permission('queue.view');
 $snapshots = queue_all_snapshots();
 $canManage = can('queue.manage');
 $services = QUEUE_SERVICES;
+$waitingEntries = [];
+foreach ($services as $service) {
+    $waitingEntries[$service] = queue_waiting_entries($service);
+}
 
 render_header('Service Queue', [['Workspace', null], ['Service Queue', null]], 'queue');
 page_head('Service Queue', $canManage
@@ -33,6 +37,7 @@ echo '<div class="d-flex justify-content-end mb-3"><a class="btn btn-light borde
 
 foreach ($snapshots as $service => $snapshot) {
     $current = $snapshot['current_number'];
+    $serviceWaitingEntries = $waitingEntries[$service];
     card_start($service . ' queue', 'Today: ' . date('F j, Y'));
     echo '<div class="row g-3 mb-3">';
     echo '<div class="col-md-4"><div class="border rounded p-3 h-100"><div class="small text-muted">Now serving</div><div class="display-5 fw-bold">' . ($current === null ? '—' : (int) $current) . '</div></div></div>';
@@ -62,13 +67,13 @@ foreach ($snapshots as $service => $snapshot) {
         }
     }
 
-    if (!$snapshot['waiting']) {
+    if (!$serviceWaitingEntries) {
         echo empty_state('bi-ticket', 'No one is waiting in this queue.');
     } else {
         echo '<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Queue number</th><th>Issued at</th><th>Purpose</th><th>Reference</th>';
         if ($canManage) { echo '<th>Actions</th>'; }
         echo '</tr></thead><tbody>';
-        foreach ($snapshot['waiting'] as $entry) {
+        foreach ($serviceWaitingEntries as $entry) {
             echo '<tr><td class="fw-bold fs-5">#' . (int) $entry['queue_number'] . '</td>'
                 . '<td>' . e(fmt_dt((string) $entry['issued_at'])) . '</td>'
                 . '<td>' . e((string) ($entry['purpose'] ?? '—')) . '</td>'

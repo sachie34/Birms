@@ -315,11 +315,6 @@ function queue_service_snapshot(string $service): array
         'SELECT queue_number, called_at FROM queue_entries WHERE service = ? AND queue_date = ? AND status = \'Called\' ORDER BY called_at LIMIT 1',
         [$service, $today]
     );
-    $waiting = db_all(
-        'SELECT queue_id, queue_number, issued_at, reference_no, purpose FROM queue_entries
-         WHERE service = ? AND queue_date = ? AND status = \'Waiting\' ORDER BY queue_number LIMIT 50',
-        [$service, $today]
-    );
     $waitingCount = (int) db_val(
         'SELECT COUNT(*) FROM queue_entries WHERE service = ? AND queue_date = ? AND status = \'Waiting\'',
         [$service, $today]
@@ -334,13 +329,31 @@ function queue_service_snapshot(string $service): array
         'service' => $service,
         'current_number' => $current !== null ? (int) $current['queue_number'] : null,
         'current_called_at' => $current['called_at'] ?? null,
-        'waiting' => $waiting,
         'waiting_count' => $waitingCount,
         'average_wait_seconds' => $averageWait !== null ? (int) round((float) $averageWait) : null,
     ];
 }
 
-/** All three queue snapshots for the display and reports. */
+/**
+ * Return the detailed waiting list for the authenticated staff queue console only.
+ * The public snapshot deliberately excludes purposes and request references.
+ */
+function queue_waiting_entries(string $service): array
+{
+    if (!queue_valid_service($service)) {
+        throw new InvalidArgumentException('Unknown queue service.');
+    }
+
+    return db_all(
+        'SELECT queue_id, queue_number, issued_at, reference_no, purpose
+         FROM queue_entries
+         WHERE service = ? AND queue_date = ? AND status = \'Waiting\'
+         ORDER BY queue_number LIMIT 50',
+        [$service, date('Y-m-d')]
+    );
+}
+
+/** All three number-only queue snapshots for the public display and reports. */
 function queue_all_snapshots(): array
 {
     $out = [];

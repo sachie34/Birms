@@ -169,7 +169,35 @@ function run_b14(array $S, string $base): void
             && $status($prefix . 'VENUE') === 'Served'
             && (int) db_val("SELECT COUNT(*) FROM audit_log WHERE action IN ('queue_number_issued','queue_number_called','queue_number_served','queue_number_skipped','queue_number_cancelled') AND entity_type = 'queue_entry' AND entity_id IN (SELECT queue_id FROM queue_entries WHERE reference_no LIKE ?)", [$prefix . '%']) >= 10);
 
+        $privacyTicket = queue_issue_number(
+            'Documents',
+            $residentId,
+            $prefix . 'PRIVACY',
+            'staff',
+            'private B14 queue purpose'
+        );
         $snapshot = queue_all_snapshots();
+        $publicSnapshotsAreNumberOnly = true;
+        foreach ($snapshot as $serviceSnapshot) {
+            $publicSnapshotsAreNumberOnly = $publicSnapshotsAreNumberOnly
+                && !array_key_exists('waiting', $serviceSnapshot)
+                && !array_key_exists('reference_no', $serviceSnapshot)
+                && !array_key_exists('purpose', $serviceSnapshot);
+        }
+        $staffWaiting = queue_waiting_entries('Documents');
+        $staffPrivacyTicket = array_values(array_filter(
+            $staffWaiting,
+            static fn(array $entry): bool => (int) $entry['queue_id'] === (int) $privacyTicket['queue_id']
+        ));
+        record(
+            'B14-12',
+            'Public queue snapshots contain only current numbers and counts while waiting purposes and references are fetched separately for the staff console',
+            $publicSnapshotsAreNumberOnly
+            && count($staffPrivacyTicket) === 1
+            && $staffPrivacyTicket[0]['reference_no'] === $prefix . 'PRIVACY'
+            && $staffPrivacyTicket[0]['purpose'] === 'private B14 queue purpose'
+        );
+
         $anonymous = new Http($base);
         $display = $anonymous->get('/queue/display.php');
         $noPersonalData = !str_contains($display['body'], 'zz_test_clerk')
