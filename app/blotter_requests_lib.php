@@ -11,16 +11,17 @@ function resident_blotter_notify_review(int $requestId, string $outcome, string 
         throw new InvalidArgumentException('Unknown resident blotter review outcome.');
     }
 
-    $savedRequest = db_one(
-        'SELECT resident_id, reference_no, msit_status FROM resident_blotter_requests WHERE request_id = ?',
-        [$requestId]
-    );
-    if ($savedRequest === null) {
-        return;
-    }
-
-    $reference = (string) $savedRequest['reference_no'];
+    $reference = 'request #' . $requestId;
     try {
+        $savedRequest = db_one(
+            'SELECT resident_id, reference_no, msit_status FROM resident_blotter_requests WHERE request_id = ?',
+            [$requestId]
+        );
+        if ($savedRequest === null) {
+            return;
+        }
+
+        $reference = (string) $savedRequest['reference_no'];
         resident_notify_status_change(
             (int) $savedRequest['resident_id'],
             'Blotter',
