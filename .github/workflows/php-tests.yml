@@ -331,3 +331,101 @@ jobs:
             MANIFEST.txt
           if-no-files-found: warn
           retention-days: 30
+
+  print-ready-source-bundle:
+    name: Build print-ready source-code bundle
+    needs: php-and-integration-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the verified commit
+        uses: actions/checkout@v4
+
+      - name: Generate deterministic source-code book
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ.get("GITHUB_WORKSPACE", ".")).resolve()
+          allowed_extensions = {".php", ".js", ".css", ".sql", ".html"}
+          excluded_parts = {
+              ".git", "vendor", "node_modules", "storage", "uploads", "upload",
+              "logs", "cache", "caches", "coverage", "test-reports", "__pycache__",
+              "dist", "build",
+          }
+          excluded_names = {
+              "config.local.php", "infobip.local.php", "smsapiph.local.php",
+              "MANIFEST.txt",
+          }
+
+          def include_source(path: Path) -> bool:
+              relative = path.relative_to(root).as_posix()
+              parts = relative.split("/")
+              if any(part.lower() in excluded_parts for part in parts):
+                  return False
+              if path.name in excluded_names or path.name.startswith(".env"):
+                  return False
+              return path.suffix.lower() in allowed_extensions
+
+          files = sorted(
+              (path for path in root.rglob("*") if path.is_file() and include_source(path)),
+              key=lambda path: path.relative_to(root).as_posix(),
+          )
+          if not files:
+              raise SystemExit("No eligible source files were found.")
+
+          entries = []
+          total_lines = 0
+          for path in files:
+              relative = path.relative_to(root).as_posix()
+              content = path.read_text(encoding="utf-8")
+              line_count = len(content.splitlines())
+              total_lines += line_count
+              entries.append((relative, content, line_count))
+
+          output = [
+              "BIRMS — PRINT-READY SOURCE CODE",
+              "Repository: sachie34/Birms",
+              "Branch: consolidate",
+              f"Commit: {os.environ['SOURCE_COMMIT']}",
+              f"Source files: {len(entries)}",
+              f"Total source lines: {total_lines}",
+              "",
+              "Contents are ordered by repository-relative path.",
+              "Vendor libraries, credentials, private configuration, uploads, logs, caches,",
+              "backups, generated files, and runtime storage are excluded.",
+              "",
+              "TABLE OF CONTENTS",
+              "=================",
+          ]
+          for number, (relative, _content, line_count) in enumerate(entries, 1):
+              output.append(f"{number:03d} | {line_count:6d} lines | {relative}")
+          output.extend(["", "END OF CONTENTS", ""])
+
+          for number, (relative, content, line_count) in enumerate(entries, 1):
+              output.extend([
+                  "",
+                  "=" * 88,
+                  f"FILE {number:03d}: {relative} ({line_count} lines)",
+                  "=" * 88,
+                  "",
+                  content,
+              ])
+              if not content.endswith("\n"):
+                  output.append("\n")
+              output.append(f"\n===== END FILE: {relative} =====\n")
+
+          destination = root / "source-code-bundle.txt"
+          destination.write_text("\n".join(output), encoding="utf-8")
+          print(f"PASS: generated {destination.name} with {len(entries)} files and {total_lines} source lines.")
+          PY
+
+      - name: Upload print-ready source-code bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: birms-print-ready-source-${{ github.sha }}
+          path: source-code-bundle.txt
+          if-no-files-found: error
+          retention-days: 30
