@@ -12,12 +12,13 @@ function audit_valid_date(string $v): ?string
 /** @return array{0:string,1:array,2:array} WHERE clause, parameters, cleaned filter values */
 function audit_build_query(array $src): array
 {
+    $status = input_str($src, 'status');
     $f = [
         'from'   => audit_valid_date(input_str($src, 'from')) ?? '',
         'to'     => audit_valid_date(input_str($src, 'to')) ?? '',
         'user'   => (string) (input_int($src, 'user') ?? ''),
         'module' => input_str($src, 'module'),
-        'status' => in_array(input_str($src, 'status'), ['Success', 'Failed'], true) ? input_str($src, 'status') : '',
+        'status' => in_array($status, ['Success', 'Failed'], true) ? $status : '',
         'q'      => input_str($src, 'q'),
     ];
     $w = []; $p = [];
