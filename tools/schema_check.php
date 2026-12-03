@@ -48,6 +48,7 @@ foreach ($expected as $t => $e) {
         foreach ($a['fks'] as $af) { if ($af['columns'] === $ef['columns'] && $af['ref'] === $ef['ref']) { $found = $af; break; } }
         if ($found === null) { $issues[] = "MISSING FOREIGN KEY {$t} (" . implode(',', $ef['columns']) . ") -> {$ef['ref']}"; $tableOk = false; }
         elseif ($found['on_delete'] !== $ef['on_delete']) { $issues[] = "DIFFERENT DELETE RULE {$t} (" . implode(',', $ef['columns']) . "): yours {$found['on_delete']}, expected {$ef['on_delete']}" . ($found['on_delete'] === 'CASCADE' ? '  <-- deleting a parent row deletes child rows' : ''); $tableOk = false; }
+        elseif ($found['on_update'] !== $ef['on_update']) { $issues[] = "DIFFERENT UPDATE RULE {$t} (" . implode(',', $ef['columns']) . "): yours {$found['on_update']}, expected {$ef['on_update']}"; $tableOk = false; }
     }
     if ($tableOk) { $same++; }
 }
