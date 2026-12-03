@@ -27,6 +27,12 @@ foreach ($expected as $t => $e) {
         $ac = $a['columns'][$c]; $d = [];
         if ($ac['type'] !== $ec['type']) { $d[] = "type {$ac['type']} (expected {$ec['type']})"; }
         if ($ac['nullable'] !== $ec['nullable']) { $d[] = 'nullable ' . ($ac['nullable'] ? 'YES' : 'NO') . ' (expected ' . ($ec['nullable'] ? 'YES' : 'NO') . ')'; }
+        if (($ac['default'] ?? null) !== ($ec['default'] ?? null)) {
+            $d[] = 'default ' . var_export($ac['default'] ?? null, true) . ' (expected ' . var_export($ec['default'] ?? null, true) . ')';
+        }
+        if (($ac['extra'] ?? '') !== ($ec['extra'] ?? '')) {
+            $d[] = 'extra ' . var_export($ac['extra'] ?? '', true) . ' (expected ' . var_export($ec['extra'] ?? '', true) . ')';
+        }
         if ($d) { $issues[] = "DIFFERENT COLUMN  {$t}.{$c}: " . implode('; ', $d); $tableOk = false; }
     }
     foreach ($a['columns'] as $c => $_) { if (!isset($e['columns'][$c])) { $issues[] = "EXTRA COLUMN (yours) {$t}.{$c}"; $tableOk = false; } }
