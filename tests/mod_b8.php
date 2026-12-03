@@ -2,6 +2,7 @@
 /** B8 tests: private attachments, PDF generation, ledger lifecycle and reconciled history totals. */
 declare(strict_types=1);
 require_once __DIR__ . '/../app/certificates_lib.php';
+require_once __DIR__ . '/../app/attachments_lib.php';
 
 function run_b8(array $S, string $base): void
 {
