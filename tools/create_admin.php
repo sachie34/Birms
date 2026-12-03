@@ -37,20 +37,78 @@ $errs = password_policy_errors($pw, $username);
 if ($errs) { die_msg("Password not accepted:\n - " . implode("\n - ", $errs)); }
 
 if (isset($opt['reset'])) {
-    $row = db_one('SELECT user_id FROM users WHERE username = ?', [$username]);
-    if (!$row) { die_msg("No user named {$username}."); }
-    db_transaction(function () use ($pw, $row, $username): void {
-        db_exec("UPDATE users SET password_hash = ?, must_change_password = 1, status = 'active' WHERE user_id = ?", [password_hash($pw, PASSWORD_DEFAULT), $row['user_id']]);
+    $userId = db_transaction(function () use ($pw, $username): ?int {
+        $row = db_one('SELECT user_id FROM users WHERE username = ? FOR UPDATE', [$username]);
+        if ($row === null) {
+            return null;
+        }
+
+        $userId = (int) $row['user_id'];
+        $changed = db_exec(
+            "UPDATE users SET password_hash = ?, must_change_password = 1, status = 'active' WHERE user_id = ?",
+            [password_hash($pw, PASSWORD_DEFAULT), $userId]
+        );
+        if ($changed !== 1) {
+            throw new RuntimeException('The selected account changed before its password could be reset.');
+        }
         db_exec('DELETE FROM login_failures WHERE username = ?', [$username]);
-        audit('password_reset_cli', 'Users', 'Success', 'Password reset from the command line for ' . $username, 'user', (int) $row['user_id'], 'cli');
+        audit(
+            'password_reset_cli',
+            'Users',
+            'Success',
+            'Password reset from the command line for ' . $username,
+            'user',
+            $userId,
+            'cli'
+        );
+        return $userId;
     });
-    echo "Password reset. {$username} must choose a new password at the next sign-in.\n"; exit(0);
+    if ($userId === null) {
+        die_msg("No user named {$username}.");
+    }
+    echo "Password reset. {$username} must choose a new password at the next sign-in.\n";
+    exit(0);
 }
 $full = trim((string) ($opt['name'] ?? ''));
 if (!v_person_name($full)) { die_msg('Give the full name with --name="Juan Dela Cruz".'); }
-if ((int) db_val("SELECT COUNT(*) FROM users WHERE role = 'admin'") > 0) { die_msg('An administrator already exists. Add users from the web page, or use --reset=username.'); }
-db_transaction(function () use ($username, $pw, $full): void {
-    db_exec("INSERT INTO users (username, password_hash, full_name, role, status, must_change_password) VALUES (?, ?, ?, 'admin', 'active', 0)", [$username, password_hash($pw, PASSWORD_DEFAULT), $full]);
-    audit('user_created', 'Users', 'Success', 'First administrator created from the command line: ' . $username, 'user', (int) db()->lastInsertId(), 'cli');
-});
+// Serialize bootstrap so two CLI setup processes cannot both create a first administrator.
+$lockName = 'birms_first_admin_creation';
+$lockAcquired = (int) db_val('SELECT GET_LOCK(?, 15)', [$lockName]) === 1;
+if (!$lockAcquired) {
+    die_msg('Could not acquire the first-administrator setup lock. Check for another setup process and try again.');
+}
+
+try {
+    $created = db_transaction(function () use ($username, $pw, $full): bool {
+        $existingAdmin = db_one(
+            "SELECT user_id FROM users WHERE role = 'admin' LIMIT 1 FOR UPDATE"
+        );
+        if ($existingAdmin !== null) {
+            return false;
+        }
+
+        db_exec(
+            "INSERT INTO users (username, password_hash, full_name, role, status, must_change_password)
+             VALUES (?, ?, ?, 'admin', 'active', 0)",
+            [$username, password_hash($pw, PASSWORD_DEFAULT), $full]
+        );
+        audit(
+            'user_created',
+            'Users',
+            'Success',
+            'First administrator created from the command line: ' . $username,
+            'user',
+            (int) db()->lastInsertId(),
+            'cli'
+        );
+        return true;
+    });
+
+    if (!$created) {
+        die_msg('An administrator already exists. Add users from the web page, or use --reset=username.');
+    }
+} finally {
+    db_val('SELECT RELEASE_LOCK(?)', [$lockName]);
+}
+
 echo "Administrator '{$username}' created. Open the system and sign in.\n";
