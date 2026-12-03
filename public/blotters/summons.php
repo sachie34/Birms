@@ -100,7 +100,17 @@ $text = render_template($body, $vars);
   <div class="cert-wrap">
     <div class="cert-bar no-print"><a class="btn btn-light border" href="<?= e(base_url('blotters/view.php?id=' . (int) $h['blotter_id'])) ?>"><i class="bi bi-arrow-left me-1"></i>Back to the case</a>
       <?php if (can('hearings.add')): ?>
-        <form id="summons-print-form" class="d-none" method="post" action="<?= e(base_url('blotters/summons.php?id=' . (int) $h['hearing_id'])) ?>"><?= csrf_field() ?><input type="hidden" name="do" value="record_print"><input type="hidden" name="preview_scheduled_at" value="<?= e((string) $h['scheduled_at']) ?>"><input type="hidden" name="preview_venue" value="<?= e((string) $h['venue']) ?>"></form>
+        <form
+          id="summons-print-form"
+          class="d-none"
+          method="post"
+          action="<?= e(base_url('blotters/summons.php?id=' . (int) $h['hearing_id'])) ?>"
+        >
+          <?= csrf_field() ?>
+          <input type="hidden" name="do" value="record_print">
+          <input type="hidden" name="preview_scheduled_at" value="<?= e((string) $h['scheduled_at']) ?>">
+          <input type="hidden" name="preview_venue" value="<?= e((string) $h['venue']) ?>">
+        </form>
         <button class="btn btn-primary" type="button" data-print data-print-record-form="summons-print-form"><i class="bi bi-printer me-1"></i>Print</button>
       <?php else: ?>
         <span class="text-muted small">Read-only preview. Only Secretary/Admin can print.</span>
