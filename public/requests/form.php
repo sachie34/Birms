@@ -356,7 +356,11 @@ if ($resident === null) {
             echo '</div>';
         }
     }
-    echo '<form method="post" enctype="multipart/form-data" action="' . e($action) . '" class="needs-validation" novalidate autocomplete="off">' . csrf_field() . '<input type="hidden" name="resident_id" value="' . (int) $resident['resident_id'] . '">' . '<div class="row">';
+    echo '<form method="post" enctype="multipart/form-data"'
+        . ' action="' . e($action) . '" class="needs-validation" novalidate autocomplete="off">'
+        . csrf_field()
+        . '<input type="hidden" name="resident_id" value="' . (int) $resident['resident_id'] . '">'
+        . '<div class="row">';
     if (!$types) { echo '<div class="col-12 alert alert-warning">No document types are available. Ask the Secretary to set them up in Settings.</div>'; }
     echo f_select('type_id', 'Document', $types, $v['type_id'], ['required' => true, 'blank' => 'Select a document']);
     echo f_select('fee_rule_id', 'Approved fee category / tier', $feeRuleOptions, $v['fee_rule_id'], [
