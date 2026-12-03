@@ -13,9 +13,6 @@ if (is_post()) {
     $typeId = post_int('type_id');
     $purpose = post_str('purpose');
     $requestedPreference = post_str('notification_preference');
-    if ($requestedPreference !== '' && queue_valid_notification_preference($requestedPreference)) {
-        $selectedNotificationPreference = $requestedPreference;
-    }
     $type = $typeId ? db_one('SELECT type_id, name FROM document_types WHERE type_id = ? AND is_active = 1', [$typeId]) : null;
     if ($type === null) { $errors[] = 'Choose an available document type.'; }
     if (!v_len($purpose, 3, 255)) { $errors[] = 'Purpose must be 3-255 characters.'; }
