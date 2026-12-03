@@ -211,7 +211,7 @@ if (is_post() && $resident !== null) {
                      (service, reference_no, previous_status, new_status, changed_by, note, request_id)
                      VALUES ('Documents', ?, NULL, 'Pending', ?, 'Request submitted through the office intake form.', ?)",
                 [$ref, audit_actor()['user_id'] ?? null, $new]);
-            store_document_upload('request', $new, $file);
+            store_request_attachment($new, $file);
             audit('request_created', 'Requests', 'Success',
                 $ref . ' filed for ' . $resident['last_name'] . ', ' . $resident['first_name'] . ($pricing['quoted_fee_amount'] !== null ? '; quoted fee ' . number_format((float) $pricing['quoted_fee_amount'], 2, '.', '') : ''),
                 'request', $new);
