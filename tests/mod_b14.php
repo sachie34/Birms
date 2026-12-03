@@ -234,6 +234,27 @@ function run_b14(array $S, string $base): void
         ]);
         record('B14-08', 'Malformed queue parameters do not crash the queue action endpoint',
             $odd['status'] < 500 && !leaks($odd));
+
+        db_exec('UPDATE residents SET archived_at = NOW() WHERE resident_id = ? AND archived_at IS NULL', [$residentId]);
+        $beforeArchivedIssue = (int) db_val(
+            'SELECT COUNT(*) FROM queue_entries WHERE reference_no LIKE ?',
+            [$prefix . '%']
+        );
+        $archivedIssueRejected = false;
+        try {
+            queue_issue_number('Venue', $residentId, $prefix . 'ARCHIVED', 'staff', 'Archived resident regression');
+        } catch (InvalidArgumentException $expected) {
+            $archivedIssueRejected = str_contains($expected->getMessage(), 'archived');
+        }
+        $afterArchivedIssue = (int) db_val(
+            'SELECT COUNT(*) FROM queue_entries WHERE reference_no LIKE ?',
+            [$prefix . '%']
+        );
+        record(
+            'B14-14',
+            'A resident archived before the queue transaction cannot receive a new queue ticket',
+            $archivedIssueRejected && $afterArchivedIssue === $beforeArchivedIssue
+        );
     } finally {
         db_exec('DELETE FROM queue_entries WHERE reference_no LIKE ?', [$prefix . '%']);
         if ($residentId !== null) {
