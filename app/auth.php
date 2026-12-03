@@ -127,7 +127,7 @@ function login_clear_failures(string $username): void
     db_exec('DELETE FROM login_failures WHERE username = ?', [mb_substr_safe($username, 50)]);
 }
 
-/** Returns: ok | required | invalid | locked | inactive. Never says whether the username exists. */
+/** Returns: ok | required | invalid | locked. Login responses never disclose whether an account exists or is active. */
 function attempt_login(string $username, string $password): string
 {
     $username = strtolower($username);
@@ -148,7 +148,7 @@ function attempt_login(string $username, string $password): string
     }
     if ($row['status'] !== 'active') {
         audit_best_effort('login_refused', 'Auth', 'Failed', 'Inactive account: ' . $username, $username);
-        return 'inactive';
+        return 'invalid';
     }
     session_boot();
     session_regenerate_id(true);               // new session id on login (prevents fixation)

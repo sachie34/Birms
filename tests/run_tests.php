@@ -388,8 +388,19 @@ record('H16', 'Five wrong passwords lock sign-in (even with the right password);
 $dc = new Http($base); $dc->login($fx['clerk'], TP); $okBefore = $dc->get('/dashboard.php')['status'] === 200;
 $cid = (int) db_val('SELECT user_id FROM users WHERE username = ?', [$fx['clerk']]);
 $a->post('/admin/user_action.php', ['_csrf' => $a->token('/admin/user_edit.php?id=' . $cid), 'id' => $cid, 'action' => 'deactivate']);
-$r = $dc->get('/dashboard.php'); $r2 = (new Http($base))->login($fx['clerk'], TP);
-record('H17', 'Deactivating a user ends their open session at once and blocks new sign-in (finding M2)', $okBefore && $r['status'] === 302 && str_contains(loc($r2), 'm=inactive'));
+$r = $dc->get('/dashboard.php');
+$inactiveLogin = (new Http($base))->login($fx['clerk'], TP);
+$unknownLogin = (new Http($base))->login('zz_missing_' . bin2hex(random_bytes(4)), TP);
+$genericLoginMessage = (new Http($base))->get('/index.php?m=invalid');
+$sameLoginFailure = str_contains(loc($inactiveLogin), 'm=invalid')
+    && str_contains(loc($unknownLogin), 'm=invalid')
+    && str_contains($genericLoginMessage['body'], 'Invalid username or password.')
+    && !str_contains($genericLoginMessage['body'], 'This account is inactive');
+record(
+    'H17',
+    'Deactivation ends an open session and inactive-account sign-in is indistinguishable from an unknown username',
+    $okBefore && $r['status'] === 302 && $sameLoginFailure
+);
 $a->post('/admin/user_action.php', ['_csrf' => $a->token('/admin/user_edit.php?id=' . $cid), 'id' => $cid, 'action' => 'activate']);
 
 /* self protection */
