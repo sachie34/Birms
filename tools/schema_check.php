@@ -27,11 +27,13 @@ foreach ($expected as $t => $e) {
         $ac = $a['columns'][$c]; $d = [];
         if ($ac['type'] !== $ec['type']) { $d[] = "type {$ac['type']} (expected {$ec['type']})"; }
         if ($ac['nullable'] !== $ec['nullable']) { $d[] = 'nullable ' . ($ac['nullable'] ? 'YES' : 'NO') . ' (expected ' . ($ec['nullable'] ? 'YES' : 'NO') . ')'; }
-        if (($ac['default'] ?? null) !== ($ec['default'] ?? null)) {
-            $d[] = 'default ' . var_export($ac['default'] ?? null, true) . ' (expected ' . var_export($ec['default'] ?? null, true) . ')';
+        $expectedDefault = schema_norm_default(isset($ec['default']) ? (string) $ec['default'] : null);
+        if (($ac['default'] ?? null) !== $expectedDefault) {
+            $d[] = 'default ' . var_export($ac['default'] ?? null, true) . ' (expected ' . var_export($expectedDefault, true) . ')';
         }
-        if (($ac['extra'] ?? '') !== ($ec['extra'] ?? '')) {
-            $d[] = 'extra ' . var_export($ac['extra'] ?? '', true) . ' (expected ' . var_export($ec['extra'] ?? '', true) . ')';
+        $expectedExtra = schema_norm_extra((string) ($ec['extra'] ?? ''));
+        if (($ac['extra'] ?? '') !== $expectedExtra) {
+            $d[] = 'extra ' . var_export($ac['extra'] ?? '', true) . ' (expected ' . var_export($expectedExtra, true) . ')';
         }
         if ($d) { $issues[] = "DIFFERENT COLUMN  {$t}.{$c}: " . implode('; ', $d); $tableOk = false; }
     }
