@@ -24,7 +24,11 @@ function schema_norm_extra(string $e): string
 function schema_read(PDO $pdo, string $db): array
 {
     $out = [];
-    $q = fn(string $sql, array $p) => (function () use ($pdo, $sql, $p) { $s = $pdo->prepare($sql); $s->execute($p); return $s->fetchAll(PDO::FETCH_ASSOC); })();
+    $q = static function (string $sql, array $params) use ($pdo): array {
+        $statement = $pdo->prepare($sql);
+        $statement->execute($params);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    };
     foreach ($q("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [$db]) as $t) {
         $name = strtolower((string) $t['TABLE_NAME']);
         if ($name === 'schema_migrations') { continue; }
