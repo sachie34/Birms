@@ -6,7 +6,7 @@
 **Controlling requirements:** `BRMS_SRS_Revised.docx`  
 **Defense preparation:** [Timed demo run sheet](PANEL_DEMO_RUNSHEET.md) · [Panel questions and suggested answers](PANEL_DEFENSE_QA.md)
 
-> **Important:** Candidate CI run [47086802630](https://github.com/sachie34/Birms/actions/runs/47086802630) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs. The completed job logs include 284 PASS / 0 FAIL / 0 NOT TESTED module checks, base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
+> **Important:** Candidate CI run [47128062676](https://github.com/sachie34/Birms/actions/runs/47128062676) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs for application/test commit `02ab5d237897a50e836a16012c27c47edfb62042`. The completed logs report 51 PASS / 0 FAIL security/authentication checks, 297 PASS / 0 FAIL / 0 NOT TESTED module checks, successful base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
 
 ## 1. What the current candidate demonstrates
 
