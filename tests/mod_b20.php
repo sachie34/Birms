@@ -121,6 +121,19 @@ function run_b20(array $S, string $base): void
             && str_contains((string) ($csv['headers']['content-type'] ?? ''), 'text/csv')
             && str_contains($csv['body'], $venueName)
             && str_contains($csv['body'], 'Booked hours'));
+
+        [$sameMixedFormatErrors] = venue_reservation_validate(
+            $venueId, $residentId, 'B20 mixed time format validation', $today, '09:00', '09:00:00'
+        );
+        [$validMixedFormatErrors] = venue_reservation_validate(
+            $venueId, $residentId, 'B20 mixed time format validation', $today, '09:00', '09:00:01'
+        );
+        record(
+            'B20-05',
+            'Venue validation compares HH:MM and HH:MM:SS numerically, rejecting equal times but accepting a positive one-second interval',
+            in_array('End time must be later than start time.', $sameMixedFormatErrors, true)
+            && $validMixedFormatErrors === []
+        );
     } finally {
         if ($reservationIds) {
             $marks = implode(',', array_fill(0, count($reservationIds), '?'));

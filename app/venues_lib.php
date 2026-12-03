@@ -38,6 +38,13 @@ function venue_reservations_overlap(int $venueId, string $date, string $start, s
     return (int) db_val($sql, $params) > 0;
 }
 
+/** Convert a validated HH:MM or HH:MM:SS value to seconds since midnight. */
+function venue_time_to_seconds(string $time): int
+{
+    $parts = array_map('intval', explode(':', $time));
+    return ($parts[0] * 3600) + ($parts[1] * 60) + ($parts[2] ?? 0);
+}
+
 function venue_reservation_validate(int $venueId, int $residentId, string $purpose, string $date, string $start, string $end): array
 {
     $errors = [];
@@ -50,7 +57,9 @@ function venue_reservation_validate(int $venueId, int $residentId, string $purpo
     elseif ($date < date('Y-m-d')) { $errors[] = 'The reservation date cannot be in the past.'; }
     if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', $start)) { $errors[] = 'Enter a valid start time.'; }
     if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', $end)) { $errors[] = 'Enter a valid end time.'; }
-    if (!$errors && $start >= $end) { $errors[] = 'End time must be later than start time.'; }
+    if (!$errors && venue_time_to_seconds($start) >= venue_time_to_seconds($end)) {
+        $errors[] = 'End time must be later than start time.';
+    }
     return [$errors, $venue, $resident];
 }
 
