@@ -2,6 +2,7 @@
 /** B8 tests: private attachments, PDF generation, ledger lifecycle and reconciled history totals. */
 declare(strict_types=1);
 require_once __DIR__ . '/../app/certificates_lib.php';
+require_once __DIR__ . '/../app/attachments_lib.php';
 
 function run_b8(array $S, string $base): void
 {
@@ -61,6 +62,20 @@ function run_b8(array $S, string $base): void
             $invalidVisitorUpload['status'] === 302
             && (int) db_val("SELECT COUNT(*) FROM visitor_log WHERE visitor_name LIKE 'ZZB %'") === 0);
 
+        db_exec(
+            'INSERT INTO visitor_log (visited_at, visitor_name, purpose) VALUES (NOW(), ?, ?)',
+            ['ZZB Legacy Request Source', 'ZZ-B8 retired visitor request source']
+        );
+        $legacyVisitId = (int) db()->lastInsertId();
+        $legacyVisitRequestForm = $clk->get('/requests/form.php?visit=' . $legacyVisitId);
+        record(
+            'B8-18',
+            'A retired visitor-log record cannot prefill or link a new document request',
+            $legacyVisitRequestForm['status'] === 200
+            && !str_contains($legacyVisitRequestForm['body'], 'ZZB Legacy Request Source')
+            && !str_contains($legacyVisitRequestForm['body'], 'name="visit_id"')
+        );
+
         db_exec("INSERT IGNORE INTO lookups (list_key, label, sort_order) VALUES ('purok', 'ZZ-B8 Purok', 9998)");
         $purokId = (int) db_val("SELECT lookup_id FROM lookups WHERE list_key = 'purok' AND label = 'ZZ-B8 Purok'");
         $householdCode = 'ZZTEST-B8-' . substr(md5((string) microtime(true)), 0, 6);
@@ -88,6 +103,51 @@ function run_b8(array $S, string $base): void
             $requestForm['status'] === 302 && $requestId !== null && $requestAttachment !== null
             && $requestView['status'] === 200 && str_contains($requestView['body'], 'ZZ-B8 request-form.pdf'));
 
+        $rollbackRelative = 'storage/private_uploads/' . date('Y/m') . '/' . bin2hex(random_bytes(24)) . '.pdf';
+        $rollbackAbsolute = APP_ROOT . '/' . $rollbackRelative;
+        if (!is_dir(dirname($rollbackAbsolute))
+            && !mkdir(dirname($rollbackAbsolute), 0750, true)
+            && !is_dir(dirname($rollbackAbsolute))) {
+            throw new RuntimeException('Could not create the B8 private attachment fixture folder.');
+        }
+        $rollbackBytes = "%PDF-1.4\\nB8 orphan rollback fixture\\n";
+        if (file_put_contents($rollbackAbsolute, $rollbackBytes, LOCK_EX) !== strlen($rollbackBytes)) {
+            throw new RuntimeException('Could not create the B8 orphan attachment fixture.');
+        }
+        attachment_delete_if_unreferenced($rollbackRelative);
+        $orphanAttachmentRemoved = !is_file($rollbackAbsolute);
+        if (is_file($rollbackAbsolute)) { @unlink($rollbackAbsolute); }
+
+        $referencedAttachmentPreserved = false;
+        $referencedRelative = 'storage/private_uploads/' . date('Y/m') . '/' . bin2hex(random_bytes(24)) . '.pdf';
+        $referencedAbsolute = APP_ROOT . '/' . $referencedRelative;
+        $referencedBytes = "%PDF-1.4\\nB8 referenced attachment fixture\\n";
+        if ($requestId !== null
+            && file_put_contents($referencedAbsolute, $referencedBytes, LOCK_EX) === strlen($referencedBytes)) {
+            $referencedAttachmentId = null;
+            try {
+                db_exec(
+                    'INSERT INTO document_attachments (request_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
+                     VALUES (?, ?, ?, ?, ?, ?, NULL)',
+                    [$requestId, 'ZZ-B8 referenced cleanup fixture.pdf', $referencedRelative, 'application/pdf',
+                        strlen($referencedBytes), hash('sha256', $referencedBytes)]
+                );
+                $referencedAttachmentId = (int) db()->lastInsertId();
+                attachment_delete_if_unreferenced($referencedRelative);
+                $referencedAttachmentPreserved = is_file($referencedAbsolute);
+            } finally {
+                if ($referencedAttachmentId !== null) {
+                    db_exec('DELETE FROM document_attachments WHERE attachment_id = ?', [$referencedAttachmentId]);
+                }
+                if (is_file($referencedAbsolute)) { @unlink($referencedAbsolute); }
+            }
+        }
+        record(
+            'B8-21',
+            'Rollback cleanup removes an unreferenced generated attachment but preserves any file still linked in the database',
+            $orphanAttachmentRemoved && $referencedAttachmentPreserved
+        );
+
         // A different Clerk must not gain access to a private request attachment by guessing its id.
         db_exec("DELETE FROM login_failures WHERE username = 'zz_test_clerk_stranger'");
         db_exec("DELETE FROM users WHERE username = 'zz_test_clerk_stranger'");
@@ -102,6 +162,31 @@ function run_b8(array $S, string $base): void
         $strangerDownload = $requestAttachment
             ? $otherClerk->get('/files/download.php?id=' . (int) $requestAttachment['attachment_id'])
             : ['status' => 0, 'headers' => [], 'body' => ''];
+
+        $tamperedDownload = ['status' => 0, 'body' => 'Attachment upload failed.'];
+        $integrityAudit = null;
+        if ($requestAttachment !== null) {
+            $attachmentId = (int) $requestAttachment['attachment_id'];
+            $originalHash = (string) $requestAttachment['sha256'];
+            try {
+                db_exec(
+                    'UPDATE document_attachments SET sha256 = ? WHERE attachment_id = ?',
+                    [str_repeat('0', 64), $attachmentId]
+                );
+                $tamperedDownload = $clk->get('/files/download.php?id=' . $attachmentId);
+            } finally {
+                db_exec(
+                    'UPDATE document_attachments SET sha256 = ? WHERE attachment_id = ?',
+                    [$originalHash, $attachmentId]
+                );
+            }
+            $integrityAudit = db_one(
+                "SELECT audit_id FROM audit_log
+                 WHERE action = 'attachment_integrity_failed' AND entity_type = 'attachment' AND entity_id = ?
+                 ORDER BY audit_id DESC LIMIT 1",
+                [$attachmentId]
+            );
+        }
         $strangerView = $requestId
             ? $otherClerk->get('/requests/view.php?id=' . $requestId)
             : ['status' => 0, 'body' => ''];
@@ -110,17 +195,69 @@ function run_b8(array $S, string $base): void
             && $strangerDownload['status'] === 404
             && $strangerView['status'] === 404;
         $requestAccess = $requestId ? db_one('SELECT created_by, assigned_to FROM document_requests WHERE request_id = ?', [$requestId]) : null;
-        record('B8-4a', 'Request attachment downloads are limited to the filing/assigned Clerk; shared visitor attachments remain accessible to authorized staff',
+        record('B8-4a', 'Request attachment downloads are limited to the filing/assigned Clerk; retired visitor attachments are unavailable',
             $b84aOk,
             'login=' . $otherLogin['status'] . '; owner=' . $ownerDownload['status'] . '; stranger=' . $strangerDownload['status']
             . '; stranger-view=' . $strangerView['status']
             . '; request-created-by=' . (string) ($requestAccess['created_by'] ?? 'null')
             . '; request-assigned-to=' . (string) ($requestAccess['assigned_to'] ?? 'null'));
+        record(
+            'B8-16',
+            'Private attachment downloads reject a mismatched stored checksum and write a security audit event',
+            $requestAttachment !== null
+            && $tamperedDownload['status'] === 410
+            && $integrityAudit !== null
+        );
+
+        $legacyVisitorDownload = ['status' => 0, 'body' => 'Attachment fixture unavailable.'];
+        if ($requestAttachment !== null) {
+            db_exec(
+                'INSERT INTO visitor_log (visited_at, visitor_name, purpose) VALUES (NOW(), ?, ?)',
+                ['ZZB Legacy Visitor', 'ZZ-B8 retired visitor attachment']
+            );
+            $legacyVisitId = (int) db()->lastInsertId();
+            db_exec(
+                'INSERT INTO document_attachments
+                 (visit_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $legacyVisitId,
+                    $requestAttachment['original_name'],
+                    $requestAttachment['storage_path'],
+                    $requestAttachment['mime_type'],
+                    $requestAttachment['byte_size'],
+                    $requestAttachment['sha256'],
+                    $requestAttachment['uploaded_by'],
+                ]
+            );
+            $legacyAttachmentId = (int) db()->lastInsertId();
+            $legacyVisitorDownload = $clk->get('/files/download.php?id=' . $legacyAttachmentId);
+        }
+        record(
+            'B8-17',
+            'Legacy visitor-log attachments are not downloadable after the Visitor Logbook workflow is retired',
+            $requestAttachment !== null && $legacyVisitorDownload['status'] === 404
+        );
 
         $freePost = ['status' => 0, 'location' => null];
         $freeIssuanceId = null;
         if ($requestId !== null) {
             db_exec("UPDATE document_requests SET status = 'Ready', requirements_status = 'Complete' WHERE request_id = ?", [$requestId]);
+            db_exec('UPDATE residents SET archived_at = NOW() WHERE resident_id = ?', [$residentId]);
+            $archivedDraftRejected = false;
+            try {
+                certificate_draft_create($requestId);
+            } catch (InvalidArgumentException $archivedDraftError) {
+                $archivedDraftRejected = str_contains($archivedDraftError->getMessage(), 'archived');
+            }
+            $archivedDraftCount = (int) db_val('SELECT COUNT(*) FROM certificate_drafts WHERE request_id = ?', [$requestId]);
+            db_exec('UPDATE residents SET archived_at = NULL WHERE resident_id = ?', [$residentId]);
+            record(
+                'B8-19',
+                'Certificate draft generation refuses archived residents and creates no draft record',
+                $archivedDraftRejected && $archivedDraftCount === 0
+            );
+
             $freePost = $clk->post('/certificates/issue.php?request=' . $requestId, [
                 '_csrf' => $clk->token('/certificates/issue.php?request=' . $requestId),
                 'request_id' => (string) $requestId, 'or_number' => '',

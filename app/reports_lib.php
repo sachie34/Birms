@@ -55,7 +55,8 @@ function report_period_range(string $period, ?int $year = null, ?int $month = nu
 /** Count values without losing categories whose label happens to be the same as a fallback. */
 function report_count_value(array &$counts, string $label): void
 {
-    $label = trim($label) !== '' ? trim($label) : 'Not specified';
+    $label = trim($label);
+    if ($label === '') { $label = 'Not specified'; }
     $counts[$label] = ($counts[$label] ?? 0) + 1;
 }
 
@@ -243,7 +244,7 @@ function report_periodic_administrative(array $range): array
     ];
 }
 
-/** Non-archived incidents filtered by incident date; current case statuses and type/Purok counts are all database-derived. */
+/** Incidents filtered by incident date; archived cases remain in totals and status breakdowns but are excluded from the resolution-rate denominator. */
 function report_blotters(array $range): array
 {
     $params = [$range['start'], $range['end']];

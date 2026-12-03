@@ -129,6 +129,27 @@ function client_ip(): string
     return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '0.0.0.0';
 }
 
+/**
+ * Return the URL path for a public directory only when it is inside the document root.
+ * Normalizing separators and checking the following slash prevents sibling-prefix matches.
+ */
+function public_root_base_path(string $documentRoot, string $publicRoot): string
+{
+    $documentRoot = rtrim(str_replace('\\', '/', $documentRoot), '/');
+    $publicRoot = rtrim(str_replace('\\', '/', $publicRoot), '/');
+
+    if ($documentRoot === '' || $publicRoot === $documentRoot) {
+        return '';
+    }
+
+    $prefix = $documentRoot . '/';
+    $matches = PHP_OS_FAMILY === 'Windows'
+        ? strncasecmp($publicRoot, $prefix, strlen($prefix)) === 0
+        : strncmp($publicRoot, $prefix, strlen($prefix)) === 0;
+
+    return $matches ? substr($publicRoot, strlen($documentRoot)) : '';
+}
+
 function base_url(string $path = ''): string
 {
     static $base = null;
@@ -141,9 +162,7 @@ function base_url(string $path = ''): string
             $doc = isset($_SERVER['DOCUMENT_ROOT']) ? realpath((string) $_SERVER['DOCUMENT_ROOT']) : false;
             $pub = realpath(PUBLIC_ROOT);
             if ($doc !== false && $pub !== false) {
-                $d = rtrim(str_replace('\\', '/', $doc), '/');
-                $p = str_replace('\\', '/', $pub);
-                if ($d !== '' && stripos($p, $d) === 0) { $base = substr($p, strlen($d)); }
+                $base = public_root_base_path($doc, $pub);
             }
         }
     }
@@ -286,6 +305,28 @@ function csv_safe_cell(mixed $value): mixed
     if (!is_string($value) || $value === '') { return $value; }
     return preg_match('/^[\x00-\x20]*[=+\-@]/', $value) === 1 ? "'" . $value : $value;
 }
+
+/**
+ * Write every byte to a writable stream, retrying when fwrite() accepts only part.
+ * A zero-byte write is treated as a failure to avoid an infinite loop.
+ */
+function stream_write_all(mixed $stream, string $bytes, string $failureMessage = 'The output stream could not be written completely.'): void
+{
+    if (!is_resource($stream)) {
+        throw new InvalidArgumentException('A writable stream is required.');
+    }
+
+    $offset = 0;
+    $length = strlen($bytes);
+    while ($offset < $length) {
+        $written = fwrite($stream, substr($bytes, $offset));
+        if ($written === false || $written === 0) {
+            throw new RuntimeException($failureMessage);
+        }
+        $offset += $written;
+    }
+}
+
 function v_username(string $u): bool       { return preg_match('/^[a-z0-9._-]{3,30}$/', $u) === 1; }
 function v_person_name(string $n): bool    { return v_len($n, 2, 100) && preg_match("/^[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*$/u", $n) === 1; }
 function v_email(string $e): bool          { return v_len($e, 3, 100) && filter_var($e, FILTER_VALIDATE_EMAIL) !== false; }
@@ -307,12 +348,34 @@ function password_policy_errors(string $pw, string $username = ''): array
     if (in_array(strtolower($pw), $common, true)) { $errs[] = 'That password is too common.'; }
     return $errs;
 }
+/**
+ * Generate a password with at least one letter and digit.
+ * Use random_int for every selection and for an unbiased cryptographic shuffle.
+ */
 function random_password(int $len = 12): string
 {
-    $letters = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz'; $digits = '23456789';
-    $all = $letters . $digits; $out = $letters[random_int(0, strlen($letters) - 1)] . $digits[random_int(0, strlen($digits) - 1)];
-    for ($i = strlen($out); $i < $len; $i++) { $out .= $all[random_int(0, strlen($all) - 1)]; }
-    return str_shuffle($out);
+    if ($len < 2 || $len > 72) {
+        throw new InvalidArgumentException('Password length must be between 2 and 72 characters.');
+    }
+
+    $letters = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
+    $digits = '23456789';
+    $all = $letters . $digits;
+    $characters = [
+        $letters[random_int(0, strlen($letters) - 1)],
+        $digits[random_int(0, strlen($digits) - 1)],
+    ];
+
+    for ($i = count($characters); $i < $len; $i++) {
+        $characters[] = $all[random_int(0, strlen($all) - 1)];
+    }
+
+    for ($i = count($characters) - 1; $i > 0; $i--) {
+        $j = random_int(0, $i);
+        [$characters[$i], $characters[$j]] = [$characters[$j], $characters[$i]];
+    }
+
+    return implode('', $characters);
 }
 
 /* ---------------------------------------------------------------- audit trail */
@@ -338,10 +401,24 @@ function audit(string $action, string $module, string $status = 'Success', strin
     );
 }
 /** For events that change nothing (failed login, access denied): never let logging break the request. */
-function audit_best_effort(string $action, string $module, string $status, string $remarks, ?string $actorName = null): void
-{
-    try { audit($action, $module, $status, $remarks, null, null, $actorName); }
-    catch (Throwable $e) { error_log('BIRMS audit failed: ' . $e->getMessage()); }
+/**
+ * Write an audit event without allowing logging failures to break the primary request.
+ * Optional entity metadata is retained when the best-effort event concerns a specific record.
+ */
+function audit_best_effort(
+    string $action,
+    string $module,
+    string $status,
+    string $remarks,
+    ?string $actorName = null,
+    ?string $entityType = null,
+    ?int $entityId = null
+): void {
+    try {
+        audit($action, $module, $status, $remarks, $entityType, $entityId, $actorName);
+    } catch (Throwable $e) {
+        error_log('BIRMS audit failed: ' . $e->getMessage());
+    }
 }
 function mb_substr_safe(string $s, int $len): string
 {

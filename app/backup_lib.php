@@ -23,7 +23,7 @@ function backup_write_sql_export($out, array $tableNames): void
 {
     if (!is_resource($out)) { throw new InvalidArgumentException('A writable backup stream is required.'); }
     $write = static function (string $line) use ($out): void {
-        if (fwrite($out, $line . "\n") === false) { throw new RuntimeException('Could not write the SQL backup.'); }
+        stream_write_all($out, $line . "\n", 'The SQL backup could not be written completely.');
     };
     $write('-- BIRMS SQL backup');
     $write('-- Generated: ' . date('c'));
@@ -133,7 +133,6 @@ function backup_webdav_destination_url(string $baseUrl, string $filename): strin
     return 'https://' . (string) $parts['host'] . $port . $path;
 }
 
-/** Upload a generated SQL file by HTTPS WebDAV PUT with TLS verification and redirects disabled. */
 /** Return the correct MIME type for the explicitly supported backup formats. */
 function backup_webdav_content_type(string $filename): string
 {
@@ -146,6 +145,7 @@ function backup_webdav_content_type(string $filename): string
     throw new InvalidArgumentException('The backup filename is invalid.');
 }
 
+/** Upload a backup by HTTPS WebDAV PUT with TLS verification and redirects disabled. */
 function backup_webdav_upload_file(string $localPath, string $filename): array
 {
     $cfg = backup_webdav_configuration();
@@ -244,7 +244,7 @@ function backup_restore_split_statements(string $sql): array
 }
 
 /** Validate that INSERT values contain only BIRMS-exported string literals or NULL. */
-function backup_restore_values_are_literals(string $values): bool
+function backup_restore_values_are_literals(string $values, ?int $expectedFields = null): bool
 {
     $i = 0;
     $length = strlen($values);
@@ -285,7 +285,9 @@ function backup_restore_values_are_literals(string $values): bool
             if ($values[$i] === ')') { $i++; break; }
             return false;
         }
-        if ($fields < 1) { return false; }
+        if ($fields < 1 || ($expectedFields !== null && $fields !== $expectedFields)) {
+            return false;
+        }
         $tuples++;
         $skipSpace();
         if ($i === $length) { return $tuples > 0; }
@@ -373,12 +375,12 @@ function backup_restore_parse(string $sql, array $allowedTables): array
                 static fn(array $row): string => (string) $row['Field'],
                 db_all('SHOW COLUMNS FROM ' . $quote . $table . $quote)
             );
-            foreach ($columns as $column) {
-                if (!in_array($column, $currentColumns, true)) {
-                    throw new InvalidArgumentException('The backup was created for a different BIRMS schema. Missing column: ' . $table . '.' . $column . '.');
-                }
+            if ($columns !== $currentColumns) {
+                throw new InvalidArgumentException(
+                    'The backup INSERT columns do not match the complete current BIRMS schema for table ' . $table . '.'
+                );
             }
-            if (!backup_restore_values_are_literals((string) $m[3])) {
+            if (!backup_restore_values_are_literals((string) $m[3], count($columns))) {
                 throw new InvalidArgumentException('The backup contains an unsupported SQL expression. Only literal data values are accepted.');
             }
             $inserts[] = $statement;
@@ -917,20 +919,6 @@ function backup_full_target_details(string $relative, bool $createDirectories = 
     return ['path' => $target, 'exists' => is_file($target)];
 }
 
-/** Write all bytes, handling partial fwrite results. */
-function backup_full_write_stream($stream, string $bytes): void
-{
-    $offset = 0;
-    $length = strlen($bytes);
-    while ($offset < $length) {
-        $written = fwrite($stream, substr($bytes, $offset));
-        if ($written === false || $written === 0) {
-            throw new RuntimeException('A staged private file could not be written completely.');
-        }
-        $offset += $written;
-    }
-}
-
 /** Validate an archive and stage its private files without using ZipArchive::extractTo(). */
 function backup_full_archive_stage(string $archivePath): array
 {
@@ -1063,7 +1051,7 @@ function backup_full_archive_stage(string $archivePath): array
                     $written += strlen($chunk);
                     if ($written > $file['size']) { throw new InvalidArgumentException('A private archive file exceeds its declared size.'); }
                     hash_update($hash, $chunk);
-                    backup_full_write_stream($output, $chunk);
+                    stream_write_all($output, $chunk, 'A staged private file could not be written completely.');
                 }
             } finally {
                 fclose($input);

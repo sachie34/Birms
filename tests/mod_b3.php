@@ -171,13 +171,56 @@ function run_b3(array $S, string $base): void
         $archive = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'archive']);
         $archivedAt = db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]);
+        $archiveAuditBeforeRepeat = (int) db_val(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_archived' AND entity_id = ?",
+            [$residentId]
+        );
+        $repeatArchive = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
+            ['id' => (string) $residentId, 'action' => 'archive']);
+        $repeatArchiveSafe = $repeatArchive['status'] === 302
+            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === $archivedAt
+            && (int) db_val(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_archived' AND entity_id = ?",
+                [$residentId]
+            ) === $archiveAuditBeforeRepeat;
         $clerkArchivedView = $clk->get('/residents/view.php?id=' . $residentId);
         $adminArchivedList = $adm->get('/residents/index.php?q=ZZBThree&show=archived');
         $secretaryRestore = post_as($sec, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'restore']);
         $stillArchived = db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) !== null;
+        $verificationCountBeforeArchivedAttempt = (int) db_val(
+            'SELECT COUNT(*) FROM resident_verifications WHERE resident_id = ?',
+            [$residentId]
+        );
+        $archivedVerificationAttempt = post_as(
+            $adm,
+            '/residents/view.php?id=' . $residentId,
+            '/residents/verify.php?id=' . $residentId,
+            [
+                'verification_subject' => 'identity',
+                'verification_method' => 'government_id',
+                'verification_outcome' => 'verified',
+                'reference_note' => 'ZZ-B3 archived verification guard',
+                'remarks' => 'Must not be saved for archived resident.',
+            ]
+        );
+        $archivedVerificationUnchanged = $archivedVerificationAttempt['status'] === 302
+            && (int) db_val('SELECT COUNT(*) FROM resident_verifications WHERE resident_id = ?', [$residentId])
+                === $verificationCountBeforeArchivedAttempt;
         $adminRestore = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
             ['id' => (string) $residentId, 'action' => 'restore']);
+        $restoreAuditBeforeRepeat = (int) db_val(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_restored' AND entity_id = ?",
+            [$residentId]
+        );
+        $repeatRestore = post_as($adm, '/residents/view.php?id=' . $residentId, '/residents/action.php',
+            ['id' => (string) $residentId, 'action' => 'restore']);
+        $repeatRestoreSafe = $repeatRestore['status'] === 302
+            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null
+            && (int) db_val(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'resident_restored' AND entity_id = ?",
+                [$residentId]
+            ) === $restoreAuditBeforeRepeat;
         record('B3-8', 'Admin archives and restores resident records; other roles cannot perform directory write actions',
             $deniedArchive['status'] === 403
             && $archive['status'] === 302
@@ -186,8 +229,11 @@ function run_b3(array $S, string $base): void
             && str_contains($adminArchivedList['body'], 'ZZBThree')
             && $secretaryRestore['status'] === 403
             && $stillArchived
+            && $archivedVerificationUnchanged
             && $adminRestore['status'] === 302
-            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null);
+            && db_val('SELECT archived_at FROM residents WHERE resident_id = ?', [$residentId]) === null
+            && $repeatArchiveSafe
+            && $repeatRestoreSafe);
 
         $residentAuditActions = ['resident_created', 'resident_updated', 'resident_status_changed', 'resident_archived', 'resident_restored'];
         $missingResidentAudit = [];

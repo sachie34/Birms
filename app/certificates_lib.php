@@ -258,6 +258,27 @@ function certificate_draft_for_request(int $requestId): ?array
  */
 function certificate_draft_create(int $requestId): array
 {
+    // Draft generation always runs under a transaction so concurrent requests cannot create two drafts.
+    if (!db()->inTransaction()) {
+        return db_transaction(static fn(): array => certificate_draft_create($requestId));
+    }
+
+    $lockedRequest = db_one(
+        'SELECT request_id, status, resident_id FROM document_requests WHERE request_id = ? FOR UPDATE',
+        [$requestId]
+    );
+    if ($lockedRequest === null || (string) $lockedRequest['status'] !== 'Ready') {
+        throw new RuntimeException('Only an approved request can generate a certificate draft.');
+    }
+
+    $lockedResident = db_one(
+        'SELECT resident_id, archived_at FROM residents WHERE resident_id = ? FOR UPDATE',
+        [(int) $lockedRequest['resident_id']]
+    );
+    if ($lockedResident === null || $lockedResident['archived_at'] !== null) {
+        throw new InvalidArgumentException('The resident is archived or no longer available. Restore the resident before generating a certificate draft.');
+    }
+
     $existing = certificate_draft_for_request($requestId);
     if ($existing !== null) { return $existing; }
 

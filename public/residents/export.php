@@ -21,7 +21,7 @@ audit('resident_exported', 'Residents', 'Success', count($rows) . ' residents ex
 header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename="residents_' . date('Ymd_His') . '.csv"');
 $out = fopen('php://output', 'w');
-fwrite($out, "\xEF\xBB\xBF");
+stream_write_all($out, "\xEF\xBB\xBF");
 fputcsv($out, ['Resident ID','Last name','First name','Middle name','Suffix','Birthdate','Age','Sex','Marital status','Address','Purok','Resident status','Resident type','Mobile number','Email address','Notification preference']);
 foreach ($rows as $r) {
     fputcsv($out, array_map('csv_safe_cell', [

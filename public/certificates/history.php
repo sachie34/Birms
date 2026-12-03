@@ -7,7 +7,10 @@ require_login();
 require_permission('certificates.history');
 function history_filters(array $src): array
 {
-    $d = fn(string $k) => (function () use ($src, $k): string { $v = input_str($src, $k); return v_date($v) ? $v : ''; })();
+    $d = static function (string $k) use ($src): string {
+        $value = input_str($src, $k);
+        return v_date($value) ? $value : '';
+    };
     $reconciliation = input_str($src, 'reconciliation');
     if (!in_array($reconciliation, ['', 'unreconciled', 'reconciled'], true)) { $reconciliation = ''; }
     return ['q' => input_str($src, 'q'), 'type' => (string) (input_int($src, 'type') ?? ''), 'from' => $d('from'), 'to' => $d('to'), 'reconciliation' => $reconciliation];

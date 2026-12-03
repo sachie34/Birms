@@ -11,17 +11,27 @@ $do = post_str('do');
 try {
     if ($do === 'create_venue') {
         require_permission('venues.manage');
-            $name = post_str('name');
-            $description = post_str('description');
-            if (!v_len($name, 2, 120)) { throw new InvalidArgumentException('Venue name must be 2-120 characters.'); }
-            if (str_len($description) > 500) { throw new InvalidArgumentException('Venue description is limited to 500 characters.'); }
-            if ((int) db_val('SELECT COUNT(*) FROM venues WHERE name = ?', [$name]) > 0) { throw new InvalidArgumentException('That venue name already exists.'); }
-            db_transaction(function () use ($name, $description): void {
-                db_exec('INSERT INTO venues (name, description, availability_override, is_active, created_by) VALUES (?, ?, \'automatic\', 1, ?)',
-                    [$name, $description !== '' ? $description : null, audit_actor()['user_id'] ?? null]);
-                $id = (int) db()->lastInsertId();
-                audit('venue_created', 'Venues', 'Success', 'Venue created: ' . $name, 'venue', $id);
-            });
+
+        $name = post_str('name');
+        $description = post_str('description');
+        if (!v_len($name, 2, 120)) {
+            throw new InvalidArgumentException('Venue name must be 2-120 characters.');
+        }
+        if (str_len($description) > 500) {
+            throw new InvalidArgumentException('Venue description is limited to 500 characters.');
+        }
+        if ((int) db_val('SELECT COUNT(*) FROM venues WHERE name = ?', [$name]) > 0) {
+            throw new InvalidArgumentException('That venue name already exists.');
+        }
+
+        db_transaction(function () use ($name, $description): void {
+            db_exec(
+                'INSERT INTO venues (name, description, availability_override, is_active, created_by) VALUES (?, ?, \'automatic\', 1, ?)',
+                [$name, $description !== '' ? $description : null, audit_actor()['user_id'] ?? null]
+            );
+            $id = (int) db()->lastInsertId();
+            audit('venue_created', 'Venues', 'Success', 'Venue created: ' . $name, 'venue', $id);
+        });
         flash_add('success', 'Venue added.');
     } elseif ($do === 'override') {
         require_permission('venues.availability.manage');

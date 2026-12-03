@@ -29,13 +29,23 @@ function venue_current_state(array $venue, ?DateTimeImmutable $now = null): stri
 
 function venue_reservations_overlap(int $venueId, string $date, string $start, string $end, ?int $exceptId = null): bool
 {
-    $sql = "SELECT COUNT(*) FROM venue_reservations
+    // Use a locking/current read. Reservation approval performs a non-locking owner lookup
+    // before acquiring the venue lock; under REPEATABLE READ that lookup fixes a snapshot.
+    // A plain COUNT could miss a reservation committed while approval waited for the venue.
+    $sql = "SELECT reservation_id FROM venue_reservations
             WHERE venue_id = ? AND reservation_date = ?
               AND status IN ('Pending','Approved')
               AND start_time < ? AND end_time > ?";
     $params = [$venueId, $date, $end, $start];
     if ($exceptId !== null) { $sql .= ' AND reservation_id <> ?'; $params[] = $exceptId; }
-    return (int) db_val($sql, $params) > 0;
+    return db_one($sql . ' LIMIT 1 FOR UPDATE', $params) !== null;
+}
+
+/** Convert a validated HH:MM or HH:MM:SS value to seconds since midnight. */
+function venue_time_to_seconds(string $time): int
+{
+    $parts = array_map('intval', explode(':', $time));
+    return ($parts[0] * 3600) + ($parts[1] * 60) + ($parts[2] ?? 0);
 }
 
 function venue_reservation_validate(int $venueId, int $residentId, string $purpose, string $date, string $start, string $end): array
@@ -50,7 +60,9 @@ function venue_reservation_validate(int $venueId, int $residentId, string $purpo
     elseif ($date < date('Y-m-d')) { $errors[] = 'The reservation date cannot be in the past.'; }
     if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', $start)) { $errors[] = 'Enter a valid start time.'; }
     if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', $end)) { $errors[] = 'Enter a valid end time.'; }
-    if (!$errors && $start >= $end) { $errors[] = 'End time must be later than start time.'; }
+    if (!$errors && venue_time_to_seconds($start) >= venue_time_to_seconds($end)) {
+        $errors[] = 'End time must be later than start time.';
+    }
     return [$errors, $venue, $resident];
 }
 
@@ -91,10 +103,28 @@ function venue_change_status(int $reservationId, string $to, string $note = ''):
 {
     if (!in_array($to, ['Approved', 'Rejected', 'Completed'], true)) { throw new InvalidArgumentException('Choose a valid reservation status.'); }
     db_transaction(function () use ($reservationId, $to, $note): void {
-        $reservation = db_one('SELECT * FROM venue_reservations WHERE reservation_id = ? FOR UPDATE', [$reservationId]);
-        if ($reservation === null) { throw new RuntimeException('That reservation was not found.'); }
-        $venue = db_one('SELECT venue_id FROM venues WHERE venue_id = ? FOR UPDATE', [(int) $reservation['venue_id']]);
+        // Lock order is venue first, reservation second, matching reservation creation.
+        // This serializes overlap checks and avoids a venue/reservation lock inversion.
+        $reservationOwner = db_one(
+            'SELECT venue_id FROM venue_reservations WHERE reservation_id = ?',
+            [$reservationId]
+        );
+        if ($reservationOwner === null) { throw new RuntimeException('That reservation was not found.'); }
+
+        $venue = db_one(
+            'SELECT venue_id FROM venues WHERE venue_id = ? FOR UPDATE',
+            [(int) $reservationOwner['venue_id']]
+        );
         if ($venue === null) { throw new RuntimeException('The venue was not found.'); }
+
+        $reservation = db_one(
+            'SELECT reservation_id, venue_id, reference_no, reservation_date, start_time, end_time, status
+             FROM venue_reservations WHERE reservation_id = ? FOR UPDATE',
+            [$reservationId]
+        );
+        if ($reservation === null || (int) $reservation['venue_id'] !== (int) $venue['venue_id']) {
+            throw new RuntimeException('The reservation changed while you were processing it. Refresh and try again.');
+        }
 
         $from = (string) $reservation['status'];
         $allowed = match ($to) {
@@ -133,26 +163,36 @@ function venue_change_status(int $reservationId, string $to, string $note = ''):
             'venue_reservation', $reservationId);
     });
 
-    // Send the resident-facing update only after the reservation status transaction commits.
-    $saved = db_one(
-        'SELECT resident_id, reference_no, status FROM venue_reservations WHERE reservation_id = ?',
-        [$reservationId]
-    );
-    if ($saved !== null) {
-        try {
-            resident_notify_status_change(
-                (int) $saved['resident_id'],
-                'Venue',
-                (string) $saved['reference_no'],
-                (string) $saved['status'],
-                'venue_reservation_status_changed',
-                $note
-            );
-        } catch (Throwable $notificationError) {
-            error_log('BIRMS venue status notification failed for ' . (string) $saved['reference_no'] . ': ' . get_class($notificationError) . ': ' . $notificationError->getMessage());
-            audit_best_effort('resident_notification_failed', 'Notifications', 'Failed',
-                'Venue reservation ' . (string) $saved['reference_no'] . ' changed status but notification could not be queued.');
+    // Notification lookup and delivery happen after commit; failures never reverse the saved status.
+    $reference = 'reservation #' . $reservationId;
+    try {
+        $saved = db_one(
+            'SELECT resident_id, reference_no, status FROM venue_reservations WHERE reservation_id = ?',
+            [$reservationId]
+        );
+        if ($saved === null) {
+            return;
         }
+        $reference = (string) $saved['reference_no'];
+        resident_notify_status_change(
+            (int) $saved['resident_id'],
+            'Venue',
+            $reference,
+            (string) $saved['status'],
+            'venue_reservation_status_changed',
+            $note
+        );
+    } catch (Throwable $notificationError) {
+        error_log(
+            'BIRMS venue status notification failed for ' . $reference . ': '
+            . get_class($notificationError) . ': ' . $notificationError->getMessage()
+        );
+        audit_best_effort(
+            'resident_notification_failed',
+            'Notifications',
+            'Failed',
+            'Venue ' . $reference . ' changed status but the resident notification could not be queued.'
+        );
     }
 }
 

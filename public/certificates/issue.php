@@ -74,9 +74,27 @@ if (is_post()) {
     if (!$errors) {
         try {
             $iid = db_transaction(function () use ($rid, $or, $paymentMethod): int {
+                // Use the same lock order as certificate draft generation: request, resident, then draft.
+                $requestLock = db_one(
+                    'SELECT request_id, status, resident_id FROM document_requests WHERE request_id = ? FOR UPDATE',
+                    [$rid]
+                );
+                if ($requestLock === null || $requestLock['status'] !== 'Ready') {
+                    throw new RuntimeException('state');
+                }
+
+                $residentLock = db_one(
+                    'SELECT resident_id, archived_at FROM residents WHERE resident_id = ? FOR UPDATE',
+                    [(int) $requestLock['resident_id']]
+                );
+                if ($residentLock === null || $residentLock['archived_at'] !== null) {
+                    throw new RuntimeException('The resident is archived or no longer available. Restore the resident before releasing this certificate.');
+                }
+
                 $draftRow = db_one('SELECT * FROM certificate_drafts WHERE request_id = ? FOR UPDATE', [$rid]);
                 $requestRow = issuable_request($rid);
-                if ($requestRow === null || $requestRow['status'] !== 'Ready' || $draftRow === null) {
+                if ($requestRow === null || $requestRow['status'] !== 'Ready' || $draftRow === null
+                    || (int) $draftRow['resident_id'] !== (int) $requestLock['resident_id']) {
                     throw new RuntimeException('state');
                 }
                 if (!empty($draftRow['chairman_signature_path'])

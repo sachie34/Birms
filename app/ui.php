@@ -42,31 +42,6 @@ function current_page_help(): ?array
             'Review contact details, related requests and verification history when available.',
             'Use Edit, Archive or Verify only if the action is shown and your role allows it.',
         ], 'A recorded voter/ID check is manual; BIRMS does not contact COMELEC.'),
-        'residents/households.php' => $general('Use households to organize residents by address and Purok.', [
-            'Search for the household before adding or changing one.',
-            'Open the household to check its address, Purok and linked residents.',
-            'Correct the household record only after confirming the information.',
-        ]),
-        'residents/household_edit.php' => $general('Create or update one household record.', [
-            'Enter the confirmed household address and select the correct Purok.',
-            'Check the household head and related resident details.',
-            'Save, then return to the household list to confirm the change.',
-        ]),
-        'residents/import.php' => $general('Import residents from a prepared CSV file.', [
-            'Download the BIRMS template and follow its column names and format.',
-            'Upload the CSV and review the preview and every validation error.',
-            'Apply the import only after checking the preview; then review the imported residents.',
-        ], 'The importer skips duplicates rather than overwriting existing resident data. Use fictitious data while testing.'),
-        'residents/import_errors.php' => $general('Fix the rows listed in the import error file.', [
-            'Download or open the error CSV and read the message for each rejected row.',
-            'Correct the source CSV using the import template.',
-            'Return to Resident Import and preview the corrected file before applying it.',
-        ]),
-        'residents/import_template.php' => $general('Use this file as the required CSV column template.', [
-            'Download the template.',
-            'Keep the column headers unchanged and enter one resident per row.',
-            'Upload the completed CSV on Resident Import to preview it before applying.',
-        ]),
         'residents/verify.php' => $general('Record the result of a manual ID or voter-list check.', [
             'Confirm that you have the correct resident profile.',
             'Enter only the result you actually checked and add a short note if needed.',
@@ -120,11 +95,6 @@ function current_page_help(): ?array
             'Use Print to open the browser print dialog, or save as PDF if needed.',
             'Choose the correct printer or save location and keep the file private.',
         ], 'A DRAFT-marked template is not an approved official certificate.'),
-        'visitors/index.php' => $general('Record visitors at the counter and connect them to a service when needed.', [
-            'Enter the visitor’s details and reason for visiting.',
-            'Save the visitor entry and check that it appears in the logbook.',
-            'For a document request, use Start a document request and complete the request form.',
-        ], 'Collect only information needed for the office task.'),
         'blotters/index.php' => in_array($role, ['admin', 'secretary'], true)
             ? $general('Manage official blotter records using the permissions available to your role.', [
                 'Search for an existing case before filing a new one.',

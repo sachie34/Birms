@@ -11,6 +11,7 @@ function schema_norm_default(?string $d): string
 {
     if ($d === null) { return 'NULL'; }
     $d = strtolower(trim($d, "'\" "));
+    if ($d === 'null') { return 'NULL'; }
     return str_replace('current_timestamp()', 'current_timestamp', $d);
 }
 function schema_norm_extra(string $e): string
@@ -20,11 +21,105 @@ function schema_norm_extra(string $e): string
     return trim((string) preg_replace('/\s+/', ' ', $e));
 }
 
+/**
+ * Compare expected indexes and foreign keys without depending on generated constraint names.
+ * Returns every missing, extra or rule-mismatched constraint for one table.
+ *
+ * @return list<string>
+ */
+function schema_compare_table_constraints(string $table, array $expected, array $actual): array
+{
+    $issues = [];
+    $remainingIndexes = $actual['indexes'] ?? [];
+
+    foreach (($expected['indexes'] ?? []) as $index) {
+        $matchKey = null;
+        foreach ($remainingIndexes as $key => $candidate) {
+            if (($candidate['columns'] ?? null) === ($index['columns'] ?? null)
+                && ($candidate['unique'] ?? null) === ($index['unique'] ?? null)) {
+                $matchKey = $key;
+                break;
+            }
+        }
+
+        if ($matchKey === null) {
+            $issues[] = 'MISSING INDEX      ' . $table . ' (' . implode(',', $index['columns'] ?? []) . ')'
+                . (!empty($index['unique']) ? ' UNIQUE' : '');
+        } else {
+            unset($remainingIndexes[$matchKey]);
+        }
+    }
+
+    // InnoDB/MariaDB may create a non-unique supporting index automatically when
+    // an expected foreign key has no existing index with the required leading columns.
+    // Such an index is implied by the foreign key definition, not an unrelated extra.
+    $implicitForeignKeyIndexes = [];
+    foreach (($expected['fks'] ?? []) as $foreignKey) {
+        $columns = $foreignKey['columns'] ?? [];
+        if ($columns) {
+            $implicitForeignKeyIndexes[json_encode($columns)] = true;
+        }
+    }
+    foreach ($remainingIndexes as $key => $index) {
+        $signature = json_encode($index['columns'] ?? []);
+        if (empty($index['unique']) && isset($implicitForeignKeyIndexes[$signature])) {
+            unset($remainingIndexes[$key]);
+        }
+    }
+
+    foreach ($remainingIndexes as $index) {
+        $issues[] = 'EXTRA INDEX (yours) ' . $table . ' (' . implode(',', $index['columns'] ?? []) . ')'
+            . (!empty($index['unique']) ? ' UNIQUE' : '');
+    }
+
+    $remainingForeignKeys = $actual['fks'] ?? [];
+    foreach (($expected['fks'] ?? []) as $foreignKey) {
+        $matchKey = null;
+        $matched = null;
+        foreach ($remainingForeignKeys as $key => $candidate) {
+            if (($candidate['columns'] ?? null) === ($foreignKey['columns'] ?? null)
+                && ($candidate['ref'] ?? null) === ($foreignKey['ref'] ?? null)) {
+                $matchKey = $key;
+                $matched = $candidate;
+                break;
+            }
+        }
+
+        $columns = implode(',', $foreignKey['columns'] ?? []);
+        if ($matched === null) {
+            $issues[] = 'MISSING FOREIGN KEY ' . $table . ' (' . $columns . ') -> ' . ($foreignKey['ref'] ?? 'unknown');
+            continue;
+        }
+
+        unset($remainingForeignKeys[$matchKey]);
+        if (($matched['on_delete'] ?? null) !== ($foreignKey['on_delete'] ?? null)) {
+            $issues[] = 'DIFFERENT DELETE RULE ' . $table . ' (' . $columns . '): yours '
+                . ($matched['on_delete'] ?? 'unknown') . ', expected ' . ($foreignKey['on_delete'] ?? 'unknown')
+                . (($matched['on_delete'] ?? null) === 'CASCADE' ? '  <-- deleting a parent row deletes child rows' : '');
+        }
+        if (($matched['on_update'] ?? null) !== ($foreignKey['on_update'] ?? null)) {
+            $issues[] = 'DIFFERENT UPDATE RULE ' . $table . ' (' . $columns . '): yours '
+                . ($matched['on_update'] ?? 'unknown') . ', expected ' . ($foreignKey['on_update'] ?? 'unknown');
+        }
+    }
+
+    foreach ($remainingForeignKeys as $foreignKey) {
+        $issues[] = 'EXTRA FOREIGN KEY (yours) ' . $table . ' ('
+            . implode(',', $foreignKey['columns'] ?? []) . ') -> ' . ($foreignKey['ref'] ?? 'unknown');
+    }
+
+    return $issues;
+}
+
 /** @return array<string,array> table => [columns, indexes, fks] (names lower-cased) */
 function schema_read(PDO $pdo, string $db): array
 {
     $out = [];
-    $q = fn(string $sql, array $p) => (function () use ($pdo, $sql, $p) { $s = $pdo->prepare($sql); $s->execute($p); return $s->fetchAll(PDO::FETCH_ASSOC); })();
+    $q = static function (string $sql, array $params) use ($pdo): array {
+        $statement = $pdo->prepare($sql);
+        $statement->execute($params);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    };
     foreach ($q("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [$db]) as $t) {
         $name = strtolower((string) $t['TABLE_NAME']);
         if ($name === 'schema_migrations') { continue; }

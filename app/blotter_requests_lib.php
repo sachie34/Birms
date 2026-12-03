@@ -4,6 +4,47 @@ declare(strict_types=1);
 
 const RESIDENT_BLOTTER_REVIEW_STATUSES = ['Pending', 'Accepted', 'Rejected'];
 
+/** Queue a resident-facing review email after the acceptance/rejection transaction commits. */
+function resident_blotter_notify_review(int $requestId, string $outcome, string $message): void
+{
+    if (!in_array($outcome, ['accepted', 'dismissed'], true)) {
+        throw new InvalidArgumentException('Unknown resident blotter review outcome.');
+    }
+
+    $reference = 'request #' . $requestId;
+    try {
+        $savedRequest = db_one(
+            'SELECT resident_id, reference_no, msit_status FROM resident_blotter_requests WHERE request_id = ?',
+            [$requestId]
+        );
+        if ($savedRequest === null) {
+            return;
+        }
+
+        $reference = (string) $savedRequest['reference_no'];
+        resident_notify_status_change(
+            (int) $savedRequest['resident_id'],
+            'Blotter',
+            $reference,
+            (string) $savedRequest['msit_status'],
+            'resident_blotter_reviewed',
+            $message
+        );
+    } catch (Throwable $notificationError) {
+        error_log(
+            'BIRMS blotter ' . $outcome . ' notification failed for ' . $reference . ': '
+            . get_class($notificationError) . ': ' . $notificationError->getMessage()
+        );
+        audit_best_effort(
+            'resident_notification_failed',
+            'Notifications',
+            'Failed',
+            'Blotter report ' . $reference . ' was ' . $outcome
+                . ' but the resident notification could not be queued.'
+        );
+    }
+}
+
 /** Validate and save a report submitted by a verified kiosk resident. */
 function resident_blotter_request_submit(int $residentId, array $input, array &$errors): ?array
 {
@@ -132,7 +173,7 @@ function resident_blotter_request_accept(int $requestId, string $note = ''): int
                     COALESCE(NULLIF(r.address, \'\'), h.street_address) AS address,
                     r.contact_number
              FROM residents r LEFT JOIN households h ON h.household_id = r.household_id
-             WHERE r.resident_id = ?',
+             WHERE r.resident_id = ? FOR UPDATE',
             [(int) $request['resident_id']]
         );
         if ($resident === null) { throw new RuntimeException('The resident record is no longer available.'); }
@@ -190,26 +231,11 @@ function resident_blotter_request_accept(int $requestId, string $note = ''): int
         return $blotterId;
     });
 
-    $savedRequest = db_one(
-        'SELECT resident_id, reference_no, msit_status FROM resident_blotter_requests WHERE request_id = ?',
-        [$requestId]
+    resident_blotter_notify_review(
+        $requestId,
+        'accepted',
+        'Your report was accepted by Staff and an official blotter case was created.'
     );
-    if ($savedRequest !== null) {
-        try {
-            resident_notify_status_change(
-                (int) $savedRequest['resident_id'],
-                'Blotter',
-                (string) $savedRequest['reference_no'],
-                (string) $savedRequest['msit_status'],
-                'resident_blotter_reviewed',
-                'Your report was accepted by Staff and an official blotter case was created.'
-            );
-        } catch (Throwable $notificationError) {
-            error_log('BIRMS blotter acceptance notification failed for ' . (string) $savedRequest['reference_no'] . ': ' . get_class($notificationError) . ': ' . $notificationError->getMessage());
-            audit_best_effort('resident_notification_failed', 'Notifications', 'Failed',
-                'Blotter report ' . (string) $savedRequest['reference_no'] . ' was accepted but the resident notification could not be queued.');
-        }
-    }
     return $blotterId;
 }
 
@@ -252,24 +278,9 @@ function resident_blotter_request_reject(int $requestId, string $reason): void
             'resident_blotter_request', $requestId);
     });
 
-    $savedRequest = db_one(
-        'SELECT resident_id, reference_no, msit_status FROM resident_blotter_requests WHERE request_id = ?',
-        [$requestId]
+    resident_blotter_notify_review(
+        $requestId,
+        'dismissed',
+        'Your report was dismissed by Staff. Reason: ' . $reason
     );
-    if ($savedRequest !== null) {
-        try {
-            resident_notify_status_change(
-                (int) $savedRequest['resident_id'],
-                'Blotter',
-                (string) $savedRequest['reference_no'],
-                (string) $savedRequest['msit_status'],
-                'resident_blotter_reviewed',
-                'Your report was dismissed by Staff. Reason: ' . $reason
-            );
-        } catch (Throwable $notificationError) {
-            error_log('BIRMS blotter rejection notification failed for ' . (string) $savedRequest['reference_no'] . ': ' . get_class($notificationError) . ': ' . $notificationError->getMessage());
-            audit_best_effort('resident_notification_failed', 'Notifications', 'Failed',
-                'Blotter report ' . (string) $savedRequest['reference_no'] . ' was dismissed but the resident notification could not be queued.');
-        }
-    }
 }

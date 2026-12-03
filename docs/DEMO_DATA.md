@@ -1,6 +1,6 @@
 # MSIT BIRMS demonstration data
 
-Use the MSIT-specific seeders included in the combined revised-SRS candidate on [`release/msit-demo-ready`](https://github.com/sachie34/Birms/archive/refs/heads/release/msit-demo-ready.zip) (draft PR #48). The older B1–B12 household/visitor seeder is not the right preparation path for this build.
+Use the MSIT-specific seeders included in the combined revised-SRS baseline on [`main`](https://github.com/sachie34/Birms/archive/refs/heads/main.zip); PR #48, which added the combined deployment/demo release, has been merged. The optional `cleanup` branch is available in [draft PR #50](https://github.com/sachie34/Birms/pull/50), but it is not merged. The older B1–B12 household/visitor seeder is not the right preparation path for this build.
 
 ## Safety
 

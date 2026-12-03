@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 
 $user = require_login(true);
 $errors = [];
+$failureAuditReason = 'Validation failed';
 
 if (is_post()) {
     require_csrf();
@@ -15,15 +16,37 @@ if (is_post()) {
     if ($cur !== '' && $new === $cur)  { $errors[] = 'Choose a password different from the current one.'; }
     $errors = array_merge($errors, password_policy_errors($new, (string) $user['username']));
     if (!$errors) {
-        db_transaction(function () use ($user, $new): void {
-            db_exec('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE user_id = ?', [password_hash($new, PASSWORD_DEFAULT), $user['user_id']]);
-            audit('password_changed', 'Auth', 'Success', 'Own password changed', 'user', (int) $user['user_id']);
-        });
-        session_regenerate_id(true);
-        flash_add('success', 'Your password has been changed.');
-        redirect('dashboard.php');
+        try {
+            db_transaction(function () use ($user, $cur, $new): void {
+                $current = db_one(
+                    'SELECT password_hash, status FROM users WHERE user_id = ? FOR UPDATE',
+                    [(int) $user['user_id']]
+                );
+                if ($current === null || $current['status'] !== 'active') {
+                    throw new DomainException('Your account is no longer active. Contact an Administrator.');
+                }
+                if (!password_verify($cur, (string) $current['password_hash'])) {
+                    throw new DomainException('Your password was changed by another action. Sign in again and retry with your current password.');
+                }
+
+                $changed = db_exec(
+                    'UPDATE users SET password_hash = ?, must_change_password = 0 WHERE user_id = ? AND status = \'active\'',
+                    [password_hash($new, PASSWORD_DEFAULT), (int) $user['user_id']]
+                );
+                if ($changed !== 1) {
+                    throw new DomainException('Your account changed before the password could be saved. Sign in again and retry.');
+                }
+                audit('password_changed', 'Auth', 'Success', 'Own password changed', 'user', (int) $user['user_id']);
+            });
+            session_regenerate_id(true);
+            flash_add('success', 'Your password has been changed.');
+            redirect('dashboard.php');
+        } catch (DomainException $passwordError) {
+            $errors[] = $passwordError->getMessage();
+            $failureAuditReason = 'Password change rejected because account state changed.';
+        }
     }
-    audit_best_effort('password_change_failed', 'Auth', 'Failed', 'Validation failed');
+    audit_best_effort('password_change_failed', 'Auth', 'Failed', $failureAuditReason);
 }
 $forced = get_str('m') === 'forced' || (int) $user['must_change_password'] === 1;
 

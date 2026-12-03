@@ -27,19 +27,21 @@ foreach ($expected as $t => $e) {
         $ac = $a['columns'][$c]; $d = [];
         if ($ac['type'] !== $ec['type']) { $d[] = "type {$ac['type']} (expected {$ec['type']})"; }
         if ($ac['nullable'] !== $ec['nullable']) { $d[] = 'nullable ' . ($ac['nullable'] ? 'YES' : 'NO') . ' (expected ' . ($ec['nullable'] ? 'YES' : 'NO') . ')'; }
+        $expectedDefault = schema_norm_default(isset($ec['default']) ? (string) $ec['default'] : null);
+        if (($ac['default'] ?? null) !== $expectedDefault) {
+            $d[] = 'default ' . var_export($ac['default'] ?? null, true) . ' (expected ' . var_export($expectedDefault, true) . ')';
+        }
+        $expectedExtra = schema_norm_extra((string) ($ec['extra'] ?? ''));
+        if (($ac['extra'] ?? '') !== $expectedExtra) {
+            $d[] = 'extra ' . var_export($ac['extra'] ?? '', true) . ' (expected ' . var_export($expectedExtra, true) . ')';
+        }
         if ($d) { $issues[] = "DIFFERENT COLUMN  {$t}.{$c}: " . implode('; ', $d); $tableOk = false; }
     }
     foreach ($a['columns'] as $c => $_) { if (!isset($e['columns'][$c])) { $issues[] = "EXTRA COLUMN (yours) {$t}.{$c}"; $tableOk = false; } }
-    foreach ($e['indexes'] as $n => $ei) {
-        $found = false;
-        foreach ($a['indexes'] as $ai) { if ($ai['columns'] === $ei['columns'] && $ai['unique'] === $ei['unique']) { $found = true; break; } }
-        if (!$found) { $issues[] = "MISSING INDEX      {$t} (" . implode(',', $ei['columns']) . ')' . ($ei['unique'] ? ' UNIQUE' : ''); $tableOk = false; }
-    }
-    foreach ($e['fks'] as $n => $ef) {
-        $found = null;
-        foreach ($a['fks'] as $af) { if ($af['columns'] === $ef['columns'] && $af['ref'] === $ef['ref']) { $found = $af; break; } }
-        if ($found === null) { $issues[] = "MISSING FOREIGN KEY {$t} (" . implode(',', $ef['columns']) . ") -> {$ef['ref']}"; $tableOk = false; }
-        elseif ($found['on_delete'] !== $ef['on_delete']) { $issues[] = "DIFFERENT DELETE RULE {$t} (" . implode(',', $ef['columns']) . "): yours {$found['on_delete']}, expected {$ef['on_delete']}" . ($found['on_delete'] === 'CASCADE' ? '  <-- deleting a parent row deletes child rows' : ''); $tableOk = false; }
+    $constraintIssues = schema_compare_table_constraints($t, $e, $a);
+    if ($constraintIssues) {
+        array_push($issues, ...$constraintIssues);
+        $tableOk = false;
     }
     if ($tableOk) { $same++; }
 }

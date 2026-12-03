@@ -169,7 +169,49 @@ function run_b14(array $S, string $base): void
             && $status($prefix . 'VENUE') === 'Served'
             && (int) db_val("SELECT COUNT(*) FROM audit_log WHERE action IN ('queue_number_issued','queue_number_called','queue_number_served','queue_number_skipped','queue_number_cancelled') AND entity_type = 'queue_entry' AND entity_id IN (SELECT queue_id FROM queue_entries WHERE reference_no LIKE ?)", [$prefix . '%']) >= 10);
 
+        $privacyTicket = queue_issue_number(
+            'Documents',
+            $residentId,
+            $prefix . 'PRIVACY',
+            'staff',
+            'private B14 queue purpose'
+        );
+        $captainQueueAfterPrivacy = $cap->get('/queue/index.php');
+        $secretaryQueueAfterPrivacy = $sec->get('/queue/index.php');
+        $staffQueueAfterPrivacy = $clk->get('/queue/index.php');
+        $readOnlyTicketPrivacy = !str_contains($captainQueueAfterPrivacy['body'], $prefix . 'PRIVACY')
+            && !str_contains($captainQueueAfterPrivacy['body'], 'private B14 queue purpose')
+            && !str_contains($secretaryQueueAfterPrivacy['body'], $prefix . 'PRIVACY')
+            && !str_contains($secretaryQueueAfterPrivacy['body'], 'private B14 queue purpose')
+            && str_contains($staffQueueAfterPrivacy['body'], $prefix . 'PRIVACY')
+            && str_contains($staffQueueAfterPrivacy['body'], 'private B14 queue purpose');
+        record(
+            'B14-13',
+            'Captain and Secretary can view queue totals but cannot see individual ticket purposes or request references; Staff can',
+            $readOnlyTicketPrivacy
+        );
         $snapshot = queue_all_snapshots();
+        $publicSnapshotsAreNumberOnly = true;
+        foreach ($snapshot as $serviceSnapshot) {
+            $publicSnapshotsAreNumberOnly = $publicSnapshotsAreNumberOnly
+                && !array_key_exists('waiting', $serviceSnapshot)
+                && !array_key_exists('reference_no', $serviceSnapshot)
+                && !array_key_exists('purpose', $serviceSnapshot);
+        }
+        $staffWaiting = queue_waiting_entries('Documents');
+        $staffPrivacyTicket = array_values(array_filter(
+            $staffWaiting,
+            static fn(array $entry): bool => (int) $entry['queue_id'] === (int) $privacyTicket['queue_id']
+        ));
+        record(
+            'B14-12',
+            'Public queue snapshots contain only current numbers and counts while waiting purposes and references are fetched separately for the staff console',
+            $publicSnapshotsAreNumberOnly
+            && count($staffPrivacyTicket) === 1
+            && $staffPrivacyTicket[0]['reference_no'] === $prefix . 'PRIVACY'
+            && $staffPrivacyTicket[0]['purpose'] === 'private B14 queue purpose'
+        );
+
         $anonymous = new Http($base);
         $display = $anonymous->get('/queue/display.php');
         $noPersonalData = !str_contains($display['body'], 'zz_test_clerk')
@@ -192,6 +234,27 @@ function run_b14(array $S, string $base): void
         ]);
         record('B14-08', 'Malformed queue parameters do not crash the queue action endpoint',
             $odd['status'] < 500 && !leaks($odd));
+
+        db_exec('UPDATE residents SET archived_at = NOW() WHERE resident_id = ? AND archived_at IS NULL', [$residentId]);
+        $beforeArchivedIssue = (int) db_val(
+            'SELECT COUNT(*) FROM queue_entries WHERE reference_no LIKE ?',
+            [$prefix . '%']
+        );
+        $archivedIssueRejected = false;
+        try {
+            queue_issue_number('Venue', $residentId, $prefix . 'ARCHIVED', 'staff', 'Archived resident regression');
+        } catch (InvalidArgumentException $expected) {
+            $archivedIssueRejected = str_contains($expected->getMessage(), 'archived');
+        }
+        $afterArchivedIssue = (int) db_val(
+            'SELECT COUNT(*) FROM queue_entries WHERE reference_no LIKE ?',
+            [$prefix . '%']
+        );
+        record(
+            'B14-14',
+            'A resident archived before the queue transaction cannot receive a new queue ticket',
+            $archivedIssueRejected && $afterArchivedIssue === $beforeArchivedIssue
+        );
     } finally {
         db_exec('DELETE FROM queue_entries WHERE reference_no LIKE ?', [$prefix . '%']);
         if ($residentId !== null) {

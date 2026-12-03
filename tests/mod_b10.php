@@ -38,4 +38,12 @@ function run_b10(array $S, string $base): void
     $menu = $sec->get('/dashboard.php');
     record('B10-03', 'Resident import is not exposed as a live dashboard module', $menu['status'] === 200
         && !str_contains($menu['body'], 'residents/import.php'));
+
+    record(
+        'B10-04',
+        'Retired household-import helpers are not loaded into the application',
+        !function_exists('resident_import_parse_csv')
+        && !function_exists('resident_import_commit_rows')
+        && !function_exists('households_for_select')
+    );
 }

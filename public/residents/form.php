@@ -117,73 +117,109 @@ if (is_post()) {
     }
 
     if (!$errors) {
-        $photoPath = $newPhotoPath ?? ($ex['photo_path'] ?? null);
+        $replacedPhotoPath = null;
         try {
-        $savedId = db_transaction(function () use ($v, $ex, $photoPath): int {
-            $statusId = (int) $v['resident_status_id'];
-            $typeId = (int) $v['resident_type_id'];
-            $statusLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$statusId]);
-            $typeLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_type\'', [$typeId]);
-            if ($statusLabel === '' || $typeLabel === '') { throw new RuntimeException('The selected resident status or type is no longer available. Refresh the form and try again.'); }
-            $legacyStatus = $statusLabel === 'Active' ? 'Active' : 'Relocated';
-            $legacyCategory = db_val('SELECT lookup_id FROM lookups WHERE list_key = \'resident_category\' AND label = ?', [$typeLabel]);
-            $residentNo = $ex !== null && !empty($ex['resident_no'])
-                ? (string) $ex['resident_no']
-                : sprintf('RES-%d-%06d', (int) date('Y'), next_counter('resident', (int) date('Y')));
-            $previousStatusId = (int) ($ex['resident_status_id'] ?? 0);
-            $previousStatusLabel = $previousStatusId > 0
-                ? (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$previousStatusId])
-                : '';
-            $legacyVoter = $ex['voter_status'] ?? 'Unverified';
-            $employmentId = $ex['employment_status_id'] ?? null;
-            $common = [
-                $residentNo, $v['address'], (int) $v['purok_id'], $statusId, $v['marital_status'], $typeId,
-                $v['contact_number'] !== '' ? preg_replace('/[\s-]/', '', $v['contact_number']) : null,
-                $v['email_address'] !== '' ? strtolower($v['email_address']) : null, $photoPath, $v['notification_preference'],
-                $v['last_name'], $v['first_name'], $v['middle_name'] !== '' ? $v['middle_name'] : null,
-                $v['suffix'] !== '' ? $v['suffix'] : null, $v['birthdate'], $v['sex'], $v['marital_status'],
-                $legacyCategory ? (int) $legacyCategory : null, $employmentId, $legacyVoter, $legacyStatus,
-            ];
-            if ($ex === null) {
-                db_exec('INSERT INTO residents
-                    (resident_no,address,purok_id,resident_status_id,marital_status,resident_type_id,contact_number,email_address,photo_path,notification_preference,
-                     last_name,first_name,middle_name,suffix,birthdate,sex,civil_status,category_id,employment_status_id,voter_status,residency_status,
-                     household_id,is_household_head,created_by)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,?)',
-                    array_merge($common, [audit_actor()['user_id'] ?? null]));
-                $rid = (int) db()->lastInsertId();
-                audit('resident_created', 'Residents', 'Success', 'Registered ' . $residentNo . ': ' . $v['last_name'] . ', ' . $v['first_name'], 'resident', $rid);
+            $savedId = db_transaction(function () use ($v, $ex, $newPhotoPath, &$replacedPhotoPath): int {
+                $current = null;
+                if ($ex !== null) {
+                    $current = db_one(
+                        'SELECT resident_id, resident_no, archived_at, photo_path, resident_status_id, voter_status, employment_status_id,
+                             last_name, first_name, middle_name, suffix, birthdate, sex, marital_status, address,
+                             contact_number, email_address, notification_preference, purok_id, resident_type_id
+                         FROM residents WHERE resident_id = ? FOR UPDATE',
+                        [(int) $ex['resident_id']]
+                    );
+                    if ($current === null || $current['archived_at'] !== null) {
+                        throw new InvalidArgumentException('This resident is no longer active. Reload the resident directory before saving.');
+                    }
+                }
+
+                $photoPath = $newPhotoPath ?? ($current['photo_path'] ?? null);
+                if ($newPhotoPath !== null && !empty($current['photo_path'])) {
+                    $replacedPhotoPath = (string) $current['photo_path'];
+                }
+
+                $statusId = (int) $v['resident_status_id'];
+                $typeId = (int) $v['resident_type_id'];
+                $statusLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$statusId]);
+                $typeLabel = (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_type\'', [$typeId]);
+                if ($statusLabel === '' || $typeLabel === '') {
+                    throw new RuntimeException(
+                        'The selected resident status or type is no longer available. Refresh the form and try again.'
+                    );
+                }
+                $legacyStatus = $statusLabel === 'Active' ? 'Active' : 'Relocated';
+                $legacyCategory = db_val('SELECT lookup_id FROM lookups WHERE list_key = \'resident_category\' AND label = ?', [$typeLabel]);
+                $residentNo = $current !== null && !empty($current['resident_no'])
+                    ? (string) $current['resident_no']
+                    : sprintf('RES-%d-%06d', (int) date('Y'), next_counter('resident', (int) date('Y')));
+                $previousStatusId = (int) ($current['resident_status_id'] ?? 0);
+                $previousStatusLabel = $previousStatusId > 0
+                    ? (string) db_val('SELECT label FROM lookups WHERE lookup_id = ? AND list_key = \'resident_status\'', [$previousStatusId])
+                    : '';
+                $legacyVoter = $current['voter_status'] ?? 'Unverified';
+                $employmentId = $current['employment_status_id'] ?? null;
+                $common = [
+                    $residentNo, $v['address'], (int) $v['purok_id'], $statusId, $v['marital_status'], $typeId,
+                    $v['contact_number'] !== '' ? preg_replace('/[\s-]/', '', $v['contact_number']) : null,
+                    $v['email_address'] !== '' ? strtolower($v['email_address']) : null, $photoPath, $v['notification_preference'],
+                    $v['last_name'], $v['first_name'], $v['middle_name'] !== '' ? $v['middle_name'] : null,
+                    $v['suffix'] !== '' ? $v['suffix'] : null, $v['birthdate'], $v['sex'], $v['marital_status'],
+                    $legacyCategory ? (int) $legacyCategory : null, $employmentId, $legacyVoter, $legacyStatus,
+                ];
+                if ($current === null) {
+                    db_exec('INSERT INTO residents
+                        (resident_no,address,purok_id,resident_status_id,marital_status,resident_type_id,contact_number,email_address,photo_path,notification_preference,
+                         last_name,first_name,middle_name,suffix,birthdate,sex,civil_status,category_id,employment_status_id,voter_status,residency_status,
+                         household_id,is_household_head,created_by)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,?)',
+                        array_merge($common, [audit_actor()['user_id'] ?? null]));
+                    $rid = (int) db()->lastInsertId();
+                    audit('resident_created', 'Residents', 'Success', 'Registered ' . $residentNo . ': ' . $v['last_name'] . ', ' . $v['first_name'], 'resident', $rid);
+                    return $rid;
+                }
+
+                $rid = (int) $current['resident_id'];
+                db_exec('UPDATE residents SET
+                    resident_no=?, address=?, purok_id=?, resident_status_id=?, marital_status=?, resident_type_id=?,
+                    contact_number=?, email_address=?, photo_path=?, notification_preference=?,
+                    last_name=?, first_name=?, middle_name=?, suffix=?, birthdate=?, sex=?, civil_status=?,
+                    category_id=?, employment_status_id=?, voter_status=?, residency_status=?
+                    WHERE resident_id=?',
+                    array_merge($common, [$rid]));
+
+                $changes = [];
+                $textFields = [
+                    'last_name', 'first_name', 'middle_name', 'suffix', 'birthdate',
+                    'sex', 'marital_status', 'address', 'contact_number', 'email_address',
+                    'notification_preference',
+                ];
+                foreach ($textFields as $key) {
+                    if ((string) ($current[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
+                }
+                foreach (['purok_id','resident_status_id','resident_type_id'] as $key) {
+                    if ((string) ($current[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
+                }
+                audit('resident_updated', 'Residents', 'Success', ($changes ? implode('; ', $changes) : 'No field changed') . ' [' . $residentNo . ']',
+                    'resident', $rid);
+                if ($previousStatusId !== $statusId) {
+                    $previousStatus = $previousStatusLabel !== '' ? $previousStatusLabel : 'Unassigned';
+                    audit(
+                        'resident_status_changed',
+                        'Residents',
+                        'Success',
+                        $residentNo . ': ' . $previousStatus . ' -> ' . $statusLabel,
+                        'resident',
+                        $rid
+                    );
+                }
                 return $rid;
+            });
+            if ($replacedPhotoPath !== null) {
+                resident_photo_delete($replacedPhotoPath);
             }
-
-            $rid = (int) $ex['resident_id'];
-            db_exec('UPDATE residents SET
-                resident_no=?, address=?, purok_id=?, resident_status_id=?, marital_status=?, resident_type_id=?,
-                contact_number=?, email_address=?, photo_path=?, notification_preference=?,
-                last_name=?, first_name=?, middle_name=?, suffix=?, birthdate=?, sex=?, civil_status=?,
-                category_id=?, employment_status_id=?, voter_status=?, residency_status=?
-                WHERE resident_id=?',
-                array_merge($common, [$rid]));
-
-            $changes = [];
-            foreach (['last_name','first_name','middle_name','suffix','birthdate','sex','marital_status','address','contact_number','email_address','notification_preference'] as $key) {
-                if ((string) ($ex[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
-            }
-            foreach (['purok_id','resident_status_id','resident_type_id'] as $key) {
-                if ((string) ($ex[$key] ?? '') !== (string) ($v[$key] ?? '')) { $changes[] = $key . ' changed'; }
-            }
-            audit('resident_updated', 'Residents', 'Success', ($changes ? implode('; ', $changes) : 'No field changed') . ' [' . $residentNo . ']',
-                'resident', $rid);
-            if ($previousStatusId !== $statusId) {
-                audit('resident_status_changed', 'Residents', 'Success', $residentNo . ': ' . ($previousStatusLabel !== '' ? $previousStatusLabel : 'Unassigned') . ' -> ' . $statusLabel, 'resident', $rid);
-            }
-            return $rid;
-        });
-        if ($newPhotoPath !== null && !empty($ex['photo_path'])) {
-            resident_photo_delete((string) $ex['photo_path']);
-        }
-        flash_add('success', $ex ? 'Resident record updated.' : 'Resident registered.');
-        redirect('residents/view.php', ['id' => $savedId]);
+            flash_add('success', $ex ? 'Resident record updated.' : 'Resident registered.');
+            redirect('residents/view.php', ['id' => $savedId]);
         } catch (Throwable $saveException) {
             if ($newPhotoPath !== null) { resident_photo_delete($newPhotoPath); }
             error_log('BIRMS resident save failed: ' . $saveException->getMessage());

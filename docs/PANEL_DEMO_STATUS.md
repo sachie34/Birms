@@ -1,16 +1,16 @@
 # BIRMS — Revised MSIT Panel Demonstration Guide
 
-**Current demonstration build:** `main` (merged from `john/phase2-kiosk-no-sms`)  
-**Latest workflow fixes:** [PR #41 — complete demo seed and queue counters](https://github.com/sachie34/Birms/pull/41) · [PR #42 — Secretary summons permissions](https://github.com/sachie34/Birms/pull/42) · Main commit `9c01fe27bc76e488c78ec94300bba3a85c245deb`  
-**Demo ZIP:** [Download the current main branch](https://github.com/sachie34/Birms/archive/refs/heads/main.zip)  
+**Current demonstration candidate:** `cleanup` branch at the candidate head shown in [draft PR #50](https://github.com/sachie34/Birms/pull/50); this branch is not merged into `main`.  
+**Current cleanup candidate:** [Draft PR #50](https://github.com/sachie34/Birms/pull/50). Use the latest branch head shown in the PR; this guide is kept with the candidate branch.  
+**Candidate ZIP:** [Download the cleanup branch](https://github.com/sachie34/Birms/archive/refs/heads/cleanup.zip). Do not mistake this draft candidate for a merged main release.  
 **Controlling requirements:** `BRMS_SRS_Revised.docx`  
 **Defense preparation:** [Timed demo run sheet](PANEL_DEMO_RUNSHEET.md) · [Panel questions and suggested answers](PANEL_DEFENSE_QA.md)
 
-> **Important:** Post-merge CI run [#1355](https://github.com/sachie34/Birms/actions/runs/45392747052) passed 8/8 PHP/MariaDB matrix jobs (48/48 security and 284/284 module checks per job); the demo-seed verifier also passed. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
+> **Important:** Candidate CI run [47146370738](https://github.com/sachie34/Birms/actions/runs/47146370738) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs for application/test commit `fdf7318cf86ea82891ac314ebdfb6b3e9e2657ef`. The completed logs report 52 PASS / 0 FAIL security/authentication checks, 299 PASS / 0 FAIL / 0 NOT TESTED module checks, schema parity across all 30 tables, successful base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
 
 ## 1. What the current candidate demonstrates
 
-BIRMS is a browser-based Barangay Information and Records Management System. The current main-branch build provides a resident QR/kiosk entry point and separate service workflows for Documents, Blotter and Venue, supported by individual service queues, staff processing, reports, audit history and protected backup/restore.
+BIRMS is a browser-based Barangay Information and Records Management System. The current cleanup candidate provides a resident QR/kiosk entry point and separate service workflows for Documents, Blotter and Venue, supported by individual service queues, staff processing, reports, audit history and protected backup/restore.
 
 Resident notifications are **email-only**. Active SMS provider adapters, SMS sending and SMS administration are not available in this build. Historical SMS tables/records remain only for compatibility and audit preservation.
 
@@ -62,22 +62,22 @@ Documents, Blotter and Venue have separate queues. Staff can issue a counter tic
 
 ## 4. Suggested panel demonstration sequence
 
-For a timed rehearsal with role-by-role cues and recovery steps, use the [7–8 minute Panel Demo Run Sheet](PANEL_DEMO_RUNSHEET.md).
+For a timed rehearsal with role-by-role cues and recovery steps, use the [7–8 minute Panel Demo Run Sheet](PANEL_DEMO_RUNSHEET.md). The requested manual role order is **Staff → Secretary → Chairman → Admin**.
 
 Use separate browser profiles for Admin, Secretary, Staff and Chairman. Use a separate resident browser/device for the kiosk.
 
-1. **Admin:** sign in and show the dashboard, user/role administration, system settings, audit and technical controls. Explain that the Admin is the technical administrator.
-2. **Resident:** open the shared kiosk QR; verify a synthetic resident; submit a demo document request; show the blotter and venue options; obtain a queue ticket; open request tracking.
-3. **Secretary:** show the incoming document request, review/complete its requirements, edit certificate wording, prepare the hearing-summons wording under the scoped summons permission, then show the room-availability control. Do not demonstrate final approval or certificate issuance from this account.
-4. **Staff:** make the final document decision; open the automatically saved draft PDF and show its DRAFT — NOT ISSUED marking; release the test certificate; review a blotter submission; manage a venue reservation and call a queue ticket.
-5. **Chairman:** show read-only records and reports. Attempting an operational action must be denied. Explain that the stored signature image is applied by the system to eligible certificate output.
-6. **Close:** show request status, issuance/history, audit and reports. State clearly which tests are automated and which target-PC checks are still awaiting evidence.
+1. **Staff:** process the pre-seeded READY document request, inspect its saved draft, show the blotter intake and venue reservation, then demonstrate the queue by calling a prepared ticket aloud. Use an already-approved/ready example so Staff does not skip the Secretary's requirements-review handoff.
+2. **Secretary:** review a separate pending request's requirements, maintain certificate wording and DEMO ONLY summons wording, and show the venue/room availability toggle. Do not make final document decisions, issue certificates, approve venue reservations or manage queues.
+3. **Chairman / Captain:** show permitted records and reports in read-only mode. Do not edit records or perform operational actions.
+4. **Admin:** show user/role administration, system settings, reference data, audit and backup controls. Do not perform a restore or change settings during the panel.
+5. **Optional resident preview:** if time permits, use a separate kiosk browser and synthetic resident to show the shared QR entry and service menu. Avoid relying on email OTP or an unverified phone/LAN scan.
+6. **Close:** summarize the role handoffs and distinguish hosted automated CI from local XAMPP, network, email, printer and restore checks that still require observed evidence.
 
 ## 5. Local XAMPP preparation
 
 Use the detailed [MSIT XAMPP and Role Acceptance Runbook](MSIT_XAMPP_ACCEPTANCE_RUNBOOK.md) for the full install and test procedure.
 
-Before replacing the local project, back up the whole existing folder and export the working database. Extract the current `main` ZIP into a clean folder rather than over the older project so removed files cannot remain behind. Restore only the necessary private local configuration and storage files from the backup. Confirm the private configuration points to `barangay_db_work` (or a separate `*_test` database), never the original `barangay_db`.
+Before replacing the local project, back up the whole existing folder and export the working database. Extract the `cleanup` candidate ZIP into a clean folder rather than over the older project so removed files cannot remain behind. This is a draft PR candidate, not a merged release. Restore only the necessary private local configuration and storage files from the backup. Confirm the private configuration points to `barangay_db_work` (or a separate `*_test` database), never the original `barangay_db`.
 
 The sample-data seeder creates fictitious DEMO ONLY residents, certificate templates and request states, resident blotter intake states, official demo blotter cases, a Secretary-managed future hearing/summons example, venue reservations and synchronized queue tickets. It does not create users or default passwords. Create the four staff-role accounts separately and use separate browser profiles.
 
@@ -91,12 +91,12 @@ These localhost URLs work only on the server PC. A phone must use the server's L
 
 ## 6. Automated verification evidence
 
-The merged main-branch commit is `735a5404f71f24ca1d697d61919704274d3b1e07`. GitHub Actions post-merge run [#1332](https://github.com/sachie34/Birms/actions/runs/45382522696) completed successfully across all eight PHP/MariaDB combinations:
+The current cleanup application/test commit `fdf7318cf86ea82891ac314ebdfb6b3e9e2657ef` passed GitHub Actions run [47146370738](https://github.com/sachie34/Birms/actions/runs/47146370738) across all eight PHP/MariaDB combinations. This run includes the current source and regression-test changes. Check the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup) before installing the latest candidate:
 
 - PHP 8.3, 8.4, 8.5 and 8.6;
 - MariaDB 10.4 and 10.11;
 - **8/8 jobs succeeded**;
-- every job reported **48/48 security/authentication/audit checks** and **283/283 module integration checks**;
+- every job reported **52/52 security/authentication/audit checks** and **299/299 module integration checks**;
 - every job reported **0 failures** and **0 not-tested checks**;
 - PHP syntax/include checks, XAMPP setup preflight, migrations, schema verification, demo dataset creation and repeat-seed idempotency all passed.
 

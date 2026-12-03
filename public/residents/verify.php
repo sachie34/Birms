@@ -42,7 +42,15 @@ if ($errors) {
 }
 
 try {
-    db_transaction(function () use ($id, $resident, $subject, $method, $outcome, $reference, $remarks): void {
+    db_transaction(function () use ($id, $subject, $method, $outcome, $reference, $remarks): void {
+        $current = db_one(
+            'SELECT resident_id, voter_status, archived_at FROM residents WHERE resident_id = ? FOR UPDATE',
+            [$id]
+        );
+        if ($current === null || $current['archived_at'] !== null) {
+            throw new RuntimeException('The resident was archived or removed before verification could be saved.');
+        }
+
         db_exec('INSERT INTO resident_verifications
                  (resident_id, verification_subject, verification_method, outcome, reference_note, remarks, verified_by)
                  VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -55,9 +63,15 @@ try {
                 'not_registered' => 'Not registered',
                 default => 'Unverified',
             };
-            if ($newStatus !== (string) $resident['voter_status']) {
-                db_exec('UPDATE residents SET voter_status = ? WHERE resident_id = ? AND archived_at IS NULL', [$newStatus, $id]);
-                $statusChange = '; voter status ' . $resident['voter_status'] . ' -> ' . $newStatus;
+            if ($newStatus !== (string) $current['voter_status']) {
+                $changed = db_exec(
+                    'UPDATE residents SET voter_status = ? WHERE resident_id = ? AND archived_at IS NULL',
+                    [$newStatus, $id]
+                );
+                if ($changed !== 1) {
+                    throw new RuntimeException('The resident status changed before verification could be saved.');
+                }
+                $statusChange = '; voter status ' . $current['voter_status'] . ' -> ' . $newStatus;
             }
         }
 

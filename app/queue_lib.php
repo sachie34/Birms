@@ -15,8 +15,28 @@ function queue_valid_notification_preference(string $preference): bool
     return strtolower(trim($preference)) === 'email';
 }
 
+/**
+ * Ensure the daily service counter exists and lock it for the caller's transaction.
+ * Returns the last allocated number while holding the row lock.
+ */
+function queue_lock_daily_counter(string $service, string $today): int
+{
+    db_exec(
+        'INSERT IGNORE INTO queue_counters (service, queue_date, last_number) VALUES (?, ?, 0)',
+        [$service, $today]
+    );
+    $counter = db_one(
+        'SELECT last_number FROM queue_counters WHERE service = ? AND queue_date = ? FOR UPDATE',
+        [$service, $today]
+    );
+    if ($counter === null) {
+        throw new RuntimeException('The queue counter could not be locked.');
+    }
+    return (int) $counter['last_number'];
+}
+
 /** Accept only the supported email notification preference. */
-function queue_resolve_notification_preference(?string $requested, ?string $fallback = 'email'): string
+function queue_resolve_notification_preference(?string $requested): string
 {
     if ($requested === null || trim($requested) === '') { return 'email'; }
     if (strtolower(trim($requested)) !== 'email') {
@@ -26,7 +46,7 @@ function queue_resolve_notification_preference(?string $requested, ?string $fall
 }
 
 /** Render the sole supported resident notification choice. */
-function queue_notification_preference_options(?string $selected = 'email'): string
+function queue_notification_preference_options(): string
 {
     return '<option value="email" selected>Email</option>';
 }
@@ -54,17 +74,6 @@ function queue_issue_number(
     if (!in_array($issuedVia, ['kiosk', 'qr', 'staff'], true)) {
         throw new InvalidArgumentException('Invalid queue issue source.');
     }
-    $resident = null;
-    if ($residentId !== null) {
-        $resident = db_one(
-            'SELECT resident_id, contact_number, email_address, notification_preference, archived_at
-             FROM residents WHERE resident_id = ?',
-            [$residentId]
-        );
-        if ($resident === null || $resident['archived_at'] !== null) {
-            throw new InvalidArgumentException('The selected resident does not exist or is archived.');
-        }
-    }
     $referenceNo = $referenceNo !== null ? trim($referenceNo) : null;
     if ($referenceNo !== null && $referenceNo !== '' && !preg_match('/^[A-Za-z0-9._-]{1,24}$/', $referenceNo)) {
         throw new InvalidArgumentException('The reference number is not valid.');
@@ -73,16 +82,24 @@ function queue_issue_number(
     if ($purpose !== null && !v_len($purpose, 3, 255)) {
         throw new InvalidArgumentException('Enter the reason for visiting (3-255 characters).');
     }
-    $savedPreference = (string) ($resident['notification_preference'] ?? 'email');
-    $preference = queue_resolve_notification_preference($notificationPreference, $savedPreference);
+    $preference = queue_resolve_notification_preference($notificationPreference);
     $persistPreference = $residentId !== null && $notificationPreference !== null && trim($notificationPreference) !== '';
 
-    $entry = db_transaction(function () use ($service, $residentId, $referenceNo, $issuedVia, $purpose, $preference, $persistPreference, $resident): array {
+    $entry = db_transaction(function () use ($service, $residentId, $referenceNo, $issuedVia, $purpose, $preference, $persistPreference): array {
+        $resident = null;
+        if ($residentId !== null) {
+            $resident = db_one(
+                'SELECT notification_preference, archived_at
+                 FROM residents WHERE resident_id = ? FOR UPDATE',
+                [$residentId]
+            );
+            if ($resident === null || $resident['archived_at'] !== null) {
+                throw new InvalidArgumentException('The selected resident does not exist or is archived.');
+            }
+        }
+
         $today = date('Y-m-d');
-        db_exec('INSERT IGNORE INTO queue_counters (service, queue_date, last_number) VALUES (?, ?, 0)', [$service, $today]);
-        $counter = db_one('SELECT last_number FROM queue_counters WHERE service = ? AND queue_date = ? FOR UPDATE', [$service, $today]);
-        if ($counter === null) { throw new RuntimeException('The queue counter could not be locked.'); }
-        $number = (int) $counter['last_number'] + 1;
+        $number = queue_lock_daily_counter($service, $today) + 1;
         if ($number < 1 || $number > 4294967295) { throw new RuntimeException('The queue number limit has been reached for today.'); }
         db_exec('UPDATE queue_counters SET last_number = ? WHERE service = ? AND queue_date = ?', [$number, $service, $today]);
         db_exec(
@@ -116,7 +133,6 @@ function queue_issue_number(
             (int) $entry['queue_number'],
             'queue_issued',
             'Your queue number is ' . (int) $entry['queue_number'] . ' for ' . $service . '. Please watch the queue display.',
-            $preference
         );
     }
     return $entry;
@@ -130,7 +146,7 @@ function queue_notify_ticket_issued(int $queueId): void
     }
     try {
         $entry = db_one(
-            'SELECT service, queue_number, resident_id, notification_preference
+            'SELECT service, queue_number, resident_id
              FROM queue_entries WHERE queue_id = ?',
             [$queueId]
         );
@@ -141,7 +157,6 @@ function queue_notify_ticket_issued(int $queueId): void
             (int) $entry['queue_number'],
             'queue_issued',
             'Your queue number is ' . (int) $entry['queue_number'] . ' for ' . (string) $entry['service'] . '. Please watch the queue display.',
-            (string) ($entry['notification_preference'] ?? 'email')
         );
     } catch (Throwable $notificationError) {
         error_log('BIRMS queue issue notification lookup failed for queue #' . $queueId . ': ' . get_class($notificationError));
@@ -157,13 +172,12 @@ function queue_dispatch_resident_notification(
     int $number,
     string $event,
     string $message,
-    ?string $preferenceOverride = null
 ): void {
     if (db()->inTransaction()) {
         throw new LogicException('Queue notifications cannot be dispatched inside a database transaction.');
     }
     try {
-        queue_enqueue_notifications($residentId, $service, $number, $event, $message, $preferenceOverride);
+        queue_enqueue_notifications($residentId, $service, $number, $event, $message);
     } catch (Throwable $notificationError) {
         error_log('BIRMS queue notification failed for resident #' . $residentId . ', ' . $service . ' #' . $number
             . ': ' . get_class($notificationError) . ': ' . $notificationError->getMessage());
@@ -179,7 +193,6 @@ function queue_enqueue_notifications(
     int $number,
     string $event,
     string $message,
-    ?string $preferenceOverride = null
 ): void {
     if (db()->inTransaction()) {
         throw new LogicException('Queue notification outbox rows and provider calls must be created after the service transaction commits.');
@@ -210,8 +223,7 @@ function queue_call_next(string $service): ?array
     if (!queue_valid_service($service)) { throw new InvalidArgumentException('Unknown queue service.'); }
     $result = db_transaction(function () use ($service): array {
         $today = date('Y-m-d');
-        db_exec('INSERT IGNORE INTO queue_counters (service, queue_date, last_number) VALUES (?, ?, 0)', [$service, $today]);
-        db_one('SELECT last_number FROM queue_counters WHERE service = ? AND queue_date = ? FOR UPDATE', [$service, $today]);
+        queue_lock_daily_counter($service, $today);
         $current = db_one(
             'SELECT queue_id, queue_number FROM queue_entries
              WHERE service = ? AND queue_date = ? AND status = \'Called\' LIMIT 1 FOR UPDATE',
@@ -221,7 +233,7 @@ function queue_call_next(string $service): ?array
             throw new RuntimeException('Serve, skip or cancel the current called number before calling the next one.');
         }
         $next = db_one(
-            'SELECT queue_id, queue_number, resident_id, reference_no, notification_preference FROM queue_entries
+            'SELECT queue_id, queue_number, resident_id, reference_no FROM queue_entries
              WHERE service = ? AND queue_date = ? AND status = \'Waiting\'
              ORDER BY queue_number LIMIT 1 FOR UPDATE',
             [$service, $today]
@@ -235,7 +247,7 @@ function queue_call_next(string $service): ?array
         if ($changed !== 1) { throw new RuntimeException('The queue entry changed before it could be called. Refresh and try again.'); }
         audit('queue_number_called', 'Queue', 'Success', $service . ' queue #' . (int) $next['queue_number'] . ' called', 'queue_entry', (int) $next['queue_id']);
         $near = db_one(
-            'SELECT queue_number, resident_id, notification_preference FROM queue_entries
+            'SELECT queue_number, resident_id FROM queue_entries
              WHERE service = ? AND queue_date = ? AND status = \'Waiting\'
              ORDER BY queue_number LIMIT 1',
             [$service, $today]
@@ -251,7 +263,6 @@ function queue_call_next(string $service): ?array
             (int) $called['resident_id'], $service, (int) $called['queue_number'],
             'queue_called',
             'Your queue number ' . (int) $called['queue_number'] . ' for ' . $service . ' is now being called. Please proceed to the counter.',
-            (string) ($called['notification_preference'] ?? 'email')
         );
     }
     if ($near !== null && !empty($near['resident_id'])) {
@@ -259,7 +270,6 @@ function queue_call_next(string $service): ?array
             (int) $near['resident_id'], $service, (int) $near['queue_number'],
             'queue_near',
             'Your queue number ' . (int) $near['queue_number'] . ' for ' . $service . ' is next after the number now being served. Please get ready.',
-            (string) ($near['notification_preference'] ?? 'email')
         );
     }
     return $called;
@@ -306,11 +316,6 @@ function queue_service_snapshot(string $service): array
         'SELECT queue_number, called_at FROM queue_entries WHERE service = ? AND queue_date = ? AND status = \'Called\' ORDER BY called_at LIMIT 1',
         [$service, $today]
     );
-    $waiting = db_all(
-        'SELECT queue_id, queue_number, issued_at, reference_no, purpose FROM queue_entries
-         WHERE service = ? AND queue_date = ? AND status = \'Waiting\' ORDER BY queue_number LIMIT 50',
-        [$service, $today]
-    );
     $waitingCount = (int) db_val(
         'SELECT COUNT(*) FROM queue_entries WHERE service = ? AND queue_date = ? AND status = \'Waiting\'',
         [$service, $today]
@@ -325,13 +330,31 @@ function queue_service_snapshot(string $service): array
         'service' => $service,
         'current_number' => $current !== null ? (int) $current['queue_number'] : null,
         'current_called_at' => $current['called_at'] ?? null,
-        'waiting' => $waiting,
         'waiting_count' => $waitingCount,
         'average_wait_seconds' => $averageWait !== null ? (int) round((float) $averageWait) : null,
     ];
 }
 
-/** All three queue snapshots for the display and reports. */
+/**
+ * Return the detailed waiting list for the authenticated staff queue console only.
+ * The public snapshot deliberately excludes purposes and request references.
+ */
+function queue_waiting_entries(string $service): array
+{
+    if (!queue_valid_service($service)) {
+        throw new InvalidArgumentException('Unknown queue service.');
+    }
+
+    return db_all(
+        'SELECT queue_id, queue_number, issued_at, reference_no, purpose
+         FROM queue_entries
+         WHERE service = ? AND queue_date = ? AND status = \'Waiting\'
+         ORDER BY queue_number LIMIT 50',
+        [$service, date('Y-m-d')]
+    );
+}
+
+/** All three number-only queue snapshots for the public display and reports. */
 function queue_all_snapshots(): array
 {
     $out = [];

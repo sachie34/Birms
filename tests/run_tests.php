@@ -12,6 +12,7 @@ if (PHP_SAPI !== 'cli') { exit("Command line only.\n"); }
 require __DIR__ . '/../app/core.php';
 date_default_timezone_set((string) config('timezone', 'Asia/Manila'));   // same clock as the app, or date checks fail for 8 hours a day
 require __DIR__ . '/../app/permissions.php';
+require_once __DIR__ . '/../tools/schema_lib.php';
 if (!function_exists('curl_init')) { fwrite(STDERR, "The PHP curl extension is required.\n"); exit(2); }
 
 $dbName = (string) config('db.name');
@@ -107,6 +108,106 @@ $bad = ['short1', 'allletterspassword', '12345678901', 'zz_test_admin1X', 'Passw
 $okPw = ['Tidy-Horse-2026'];
 $pwOk = true; foreach ($bad as $p) { if (!password_policy_errors($p, 'zz_test_admin')) { $pwOk = false; } } foreach ($okPw as $p) { if (password_policy_errors($p, 'x')) { $pwOk = false; } }
 record('U3', 'Password policy rejects weak passwords and accepts a good one', $pwOk);
+
+$expectedConstraints = [
+    'indexes' => [
+        'primary' => ['unique' => true, 'columns' => ['id']],
+        'idx_parent' => ['unique' => false, 'columns' => ['parent_id']],
+    ],
+    'fks' => [
+        'fk_parent' => [
+            'columns' => ['parent_id'],
+            'ref' => 'parents(id)',
+            'on_delete' => 'RESTRICT',
+            'on_update' => 'CASCADE',
+        ],
+    ],
+];
+$sameConstraints = [
+    'indexes' => [
+        'PRIMARY' => ['unique' => true, 'columns' => ['id']],
+        'ix_parent_lookup' => ['unique' => false, 'columns' => ['parent_id']],
+    ],
+    'fks' => [
+        'renamed_fk' => [
+            'columns' => ['parent_id'],
+            'ref' => 'parents(id)',
+            'on_delete' => 'RESTRICT',
+            'on_update' => 'CASCADE',
+        ],
+    ],
+];
+$extraConstraints = $sameConstraints;
+$extraConstraints['indexes']['idx_unexpected'] = ['unique' => false, 'columns' => ['secret']];
+$extraConstraints['fks']['fk_unexpected'] = [
+    'columns' => ['owner_id'],
+    'ref' => 'users(user_id)',
+    'on_delete' => 'RESTRICT',
+    'on_update' => 'CASCADE',
+];
+$ruleMismatch = $sameConstraints;
+$ruleMismatch['fks']['renamed_fk']['on_delete'] = 'CASCADE';
+$missingConstraints = ['indexes' => [], 'fks' => []];
+$expectedImplicitFk = [
+    'indexes' => ['primary' => ['unique' => true, 'columns' => ['id']]],
+    'fks' => ['fk_parent' => $expectedConstraints['fks']['fk_parent']],
+];
+$actualImplicitFk = [
+    'indexes' => [
+        'PRIMARY' => ['unique' => true, 'columns' => ['id']],
+        'fk_parent_auto_index' => ['unique' => false, 'columns' => ['parent_id']],
+    ],
+    'fks' => ['renamed_fk' => $sameConstraints['fks']['renamed_fk']],
+];
+$schemaConstraintComparisonOk = schema_compare_table_constraints('sample_table', $expectedConstraints, $sameConstraints) === []
+    && count(schema_compare_table_constraints('sample_table', $expectedConstraints, $extraConstraints)) === 2
+    && count(schema_compare_table_constraints('sample_table', $expectedConstraints, $missingConstraints)) === 3
+    && schema_compare_table_constraints('sample_table', $expectedImplicitFk, $actualImplicitFk) === []
+    && str_contains(
+        implode(' ', schema_compare_table_constraints('sample_table', $expectedConstraints, $ruleMismatch)),
+        'DIFFERENT DELETE RULE'
+    );
+record(
+    'U18',
+    'Schema checker recognizes renamed equivalent constraints and reports missing, extra and rule-mismatched indexes/foreign keys',
+    $schemaConstraintComparisonOk
+);
+
+$generatedPasswords = array_map(static fn(): string => random_password(), range(1, 40));
+$generatedPasswordOk = count($generatedPasswords) === 40;
+foreach ($generatedPasswords as $generatedPassword) {
+    $generatedPasswordOk = $generatedPasswordOk
+        && strlen($generatedPassword) === 12
+        && preg_match('/^[A-HJ-KM-NP-Za-hj-km-np-z2-9]{12}$/', $generatedPassword) === 1
+        && preg_match('/[A-Za-z]/', $generatedPassword) === 1
+        && preg_match('/[0-9]/', $generatedPassword) === 1
+        && password_policy_errors($generatedPassword) === [];
+}
+$invalidPasswordLengthRejected = true;
+foreach ([1, 73] as $invalidLength) {
+    try {
+        random_password($invalidLength);
+        $invalidPasswordLengthRejected = false;
+    } catch (InvalidArgumentException) {
+        // Expected: generated passwords must fit the selected hash's 72-byte limit.
+    }
+}
+record(
+    'U3A',
+    'Temporary password generation enforces its length bounds and returns policy-compliant passwords',
+    $generatedPasswordOk && $invalidPasswordLengthRejected
+);
+$basePathOk = public_root_base_path('/var/www/html', '/var/www/html/BIRMS/public') === '/BIRMS/public'
+    && public_root_base_path('/var/www/html', '/var/www/html-old/public') === ''
+    && public_root_base_path('/var/www/html', '/var/www/html') === ''
+    && public_root_base_path('C:\xampp\htdocs', 'C:\xampp\htdocs\BIRMS\public') === '/BIRMS/public'
+    && public_root_base_path('/var/www/html', '/var/www/HTML/BIRMS/public')
+        === (PHP_OS_FAMILY === 'Windows' ? '/BIRMS/public' : '');
+record(
+    'U17',
+    'Automatic public base-URL detection accepts child paths and rejects similarly prefixed sibling paths',
+    $basePathOk
+);
 record('U4', 'Input helpers never return arrays (finding M4)', input_str(['a' => ['x']], 'a') === '' && input_int(['a' => ['1']], 'a') === null && input_str(['a' => "ab\x00c"], 'a') === 'abc');
 record('U5', 'Every database connection uses strict SQL mode: too-long data is rejected, not cut (finding M10)', str_contains((string) db_val('SELECT @@SESSION.sql_mode'), 'STRICT_ALL_TABLES') && (function (): bool { try { db_exec("INSERT INTO users (username, password_hash, full_name, role) VALUES (?, 'h', 'n', 'clerk')", ['zz_test_' . str_repeat('x', 40)]); return false; } catch (Throwable $e) { return true; } })());
 $noExtScript = tempnam(sys_get_temp_dir(), 'birms-no-mb-');
@@ -363,8 +464,19 @@ record('H16', 'Five wrong passwords lock sign-in (even with the right password);
 $dc = new Http($base); $dc->login($fx['clerk'], TP); $okBefore = $dc->get('/dashboard.php')['status'] === 200;
 $cid = (int) db_val('SELECT user_id FROM users WHERE username = ?', [$fx['clerk']]);
 $a->post('/admin/user_action.php', ['_csrf' => $a->token('/admin/user_edit.php?id=' . $cid), 'id' => $cid, 'action' => 'deactivate']);
-$r = $dc->get('/dashboard.php'); $r2 = (new Http($base))->login($fx['clerk'], TP);
-record('H17', 'Deactivating a user ends their open session at once and blocks new sign-in (finding M2)', $okBefore && $r['status'] === 302 && str_contains(loc($r2), 'm=inactive'));
+$r = $dc->get('/dashboard.php');
+$inactiveLogin = (new Http($base))->login($fx['clerk'], TP);
+$unknownLogin = (new Http($base))->login('zz_missing_' . bin2hex(random_bytes(4)), TP);
+$genericLoginMessage = (new Http($base))->get('/index.php?m=invalid');
+$sameLoginFailure = str_contains(loc($inactiveLogin), 'm=invalid')
+    && str_contains(loc($unknownLogin), 'm=invalid')
+    && str_contains($genericLoginMessage['body'], 'Invalid username or password.')
+    && !str_contains($genericLoginMessage['body'], 'This account is inactive');
+record(
+    'H17',
+    'Deactivation ends an open session and inactive-account sign-in is indistinguishable from an unknown username',
+    $okBefore && $r['status'] === 302 && $sameLoginFailure
+);
 $a->post('/admin/user_action.php', ['_csrf' => $a->token('/admin/user_edit.php?id=' . $cid), 'id' => $cid, 'action' => 'activate']);
 
 /* self protection */

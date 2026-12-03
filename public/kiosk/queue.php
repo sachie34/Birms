@@ -3,7 +3,6 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../../app/bootstrap.php';
 $resident = kiosk_require_resident();
-$selectedNotificationPreference = queue_resolve_notification_preference(null, (string) ($resident['notification_preference'] ?? 'email'));
 
 if (is_post()) {
     require_csrf();
@@ -12,9 +11,6 @@ if (is_post()) {
     $service = post_str('service');
     $purpose = post_str('purpose');
     $requestedPreference = post_str('notification_preference');
-    if ($requestedPreference !== '' && queue_valid_notification_preference($requestedPreference)) {
-        $selectedNotificationPreference = $requestedPreference;
-    }
     if (!queue_valid_service($service)) {
         kiosk_flash('Choose Blotter, Documents or Venue.', 'error');
         redirect('kiosk/queue.php');
@@ -40,7 +36,7 @@ foreach (QUEUE_SERVICES as $service) {
 echo '</select></div>'
     . '<div class="kiosk-field"><label for="purpose">Purpose of visit</label><input type="text" id="purpose" name="purpose" maxlength="255" required></div>'
     . '<div class="kiosk-field"><label for="notification_preference">How should we notify you?</label><select id="notification_preference" name="notification_preference" required>'
-    . queue_notification_preference_options($selectedNotificationPreference)
+    . queue_notification_preference_options()
     . '</select><p class="kiosk-helper">Email is the only notification option. You can also check your request status at the barangay office.</p></div>'
     . '<button class="kiosk-primary" type="submit">Get queue number</button></form>'
     . '<a class="kiosk-secondary-link" href="' . e(base_url('kiosk/index.php')) . '">Back to home</a></section>';

@@ -3,6 +3,11 @@
 declare(strict_types=1);
 
 /** Queue and send a status notice after the related workflow transaction commits. */
+/**
+ * Queue or send an email notice after a resident-facing status transition.
+ *
+ * @return array{email: string}
+ */
 function resident_notify_status_change(
     int $residentId,
     string $service,
@@ -48,6 +53,6 @@ function resident_notify_status_change(
         error_log('BIRMS resident status email failed for ' . $referenceNo . ': ' . get_class($emailError));
         audit_best_effort('resident_notification_failed', 'Notifications', 'Failed',
             $service . ' request ' . $referenceNo . ' changed status but its email could not be sent immediately.');
-        return ['email' => 'queued', 'sms' => 'removed'];
+        return ['email' => 'queued'];
     }
 }

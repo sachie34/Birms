@@ -221,8 +221,7 @@ function run_b22(array $S, string $base): void
                     'Venue',
                     999,
                     'queue_guard_probe',
-                    'This notification must not be enqueued while a service transaction is open.',
-                    'email'
+                    'This notification must not be enqueued while a service transaction is open.'
                 );
             } catch (LogicException $e) {
                 $dispatchGuardBlocked = str_contains($e->getMessage(), 'after the service transaction commits');
@@ -563,7 +562,8 @@ function run_b22(array $S, string $base): void
             && $statusRow['recipient'] === $email
             && $statusRow['event_type'] === 'b22_email_only_test'
             && $statusRow['reference_no'] === $statusReference
-            && $statusNotice['email'] === 'queued',
+            && $statusNotice['email'] === 'queued'
+            && !array_key_exists('sms', $statusNotice),
             'email=' . $statusNotice['email']
         );
 
@@ -583,12 +583,12 @@ function run_b22(array $S, string $base): void
             && str_contains($redactedOtpMessage, 'redacted')
         );
 
-        $emailOptions = queue_notification_preference_options('email');
+        $emailOptions = queue_notification_preference_options();
         $emailOnlyRules = queue_valid_notification_preference('email')
             && !queue_valid_notification_preference('sms')
             && !queue_valid_notification_preference('both')
-            && queue_resolve_notification_preference(null, 'email') === 'email'
-            && queue_resolve_notification_preference('email', 'email') === 'email'
+            && queue_resolve_notification_preference(null) === 'email'
+            && queue_resolve_notification_preference('email') === 'email'
             && str_contains($emailOptions, 'value="email"')
             && !str_contains($emailOptions, 'value="sms"')
             && !str_contains($emailOptions, 'value="both"');

@@ -73,7 +73,7 @@ if ($isExport) {
         header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('X-Content-Type-Options: nosniff');
         $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
+        stream_write_all($out, "\xEF\xBB\xBF");
         $write = static function (array $row) use ($out): void {
             fputcsv($out, array_map('csv_safe_cell', $row), ',', '"', '\\');
         };
@@ -494,7 +494,11 @@ page_head('Reports & Analytics', 'Generate data-backed administrative summaries.
       </tbody></table></div><?php endif; ?>
     </div></div>
   <?php endforeach; ?>
-  <div class="alert alert-info">Incident types are configured under Settings → Other lists. Existing cases without a classification appear as “Unclassified” rather than being guessed. Archived cases are excluded from this report.</div>
+  <div class="alert alert-info">
+    Incident types are configured under Settings → Other lists. Existing cases without a classification
+    appear as “Unclassified” rather than being guessed. Archived cases remain in totals and status counts
+    but are excluded from the resolution-rate denominator.
+  </div>
 <?php endif; ?>
 
 <?php render_footer();

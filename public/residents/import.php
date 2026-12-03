@@ -5,5 +5,5 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 
 require_login();
 require_permission('residents.add');
-flash_add('warning', "The older household-based CSV importer is temporarily disabled while the import format is being aligned with the revised MSIT resident fields.");
+flash_add('warning', 'The household-based CSV importer is retired from the revised MSIT workflow. Register or edit residents individually using their Address and Purok fields.');
 redirect('residents/index.php');

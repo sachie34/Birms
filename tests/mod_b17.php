@@ -3,8 +3,55 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../app/backup_lib.php';
 
+/** Test stream that deliberately accepts only a few bytes per fwrite() call. */
+final class B17PartialWriteStream
+{
+    public $context;
+    public static string $written = '';
+
+    public function stream_open($path, $mode, $options, &$openedPath): bool
+    {
+        self::$written = '';
+        return true;
+    }
+
+    public function stream_write(string $data): int
+    {
+        $chunk = substr($data, 0, 7);
+        self::$written .= $chunk;
+        return strlen($chunk);
+    }
+
+    public function stream_flush(): bool
+    {
+        return true;
+    }
+
+    public function stream_close(): void
+    {
+    }
+}
+
 function run_b17(array $S, string $base): void
 {
+    $shortWritePayload = str_repeat('BIRMS backup stream partial-write regression. ', 20);
+    $shortWriteOk = false;
+    if (stream_wrapper_register('birmsb17shortwrite', B17PartialWriteStream::class)) {
+        $shortWriteStream = fopen('birmsb17shortwrite://payload', 'wb');
+        if ($shortWriteStream !== false) {
+            stream_write_all($shortWriteStream, $shortWritePayload);
+            fclose($shortWriteStream);
+            $shortWriteOk = B17PartialWriteStream::$written === $shortWritePayload;
+        }
+        stream_wrapper_unregister('birmsb17shortwrite');
+    }
+    record(
+        'B17-14',
+        'Shared stream writer retries partial writes until the complete payload is stored',
+        $shortWriteOk,
+        'expected bytes=' . strlen($shortWritePayload) . '; written bytes=' . strlen(B17PartialWriteStream::$written)
+    );
+
     $admin = $S['admin'];
     $chairman = $S['captain'];
     $databaseName = (string) config('db.name');
@@ -78,6 +125,40 @@ function run_b17(array $S, string $base): void
             && count($parsed['inserts']) > 0;
         record('B17-02', 'BIRMS backup preflight accepts its own complete database export and validates every current table',
             $valid, 'tables=' . count($parsed['tables']) . '; insert statements=' . count($parsed['inserts']));
+
+        $partialColumnSql = preg_replace_callback(
+            '/(INSERT INTO \\x60settings\\x60\\s*\\()([^)]*)(\\)\\s+VALUES\\s+)/i',
+            static function (array $match): string {
+                $columns = preg_split('/,\s*/', trim($match[2])) ?: [];
+                return count($columns) > 1
+                    ? $match[1] . $columns[0] . $match[3]
+                    : $match[0];
+            },
+            $sql,
+            1,
+            $partialColumnMatches
+        );
+        $partialColumnsRejected = false;
+        if (is_string($partialColumnSql) && $partialColumnMatches === 1) {
+            try {
+                backup_restore_parse($partialColumnSql, backup_table_names());
+            } catch (InvalidArgumentException $expected) {
+                $partialColumnsRejected = str_contains($expected->getMessage(), 'complete current BIRMS schema');
+            }
+        }
+        record(
+            'B17-16',
+            'Restore rejects an INSERT that omits columns instead of silently filling them with defaults',
+            $partialColumnsRejected
+        );
+        $completeTupleAccepted = backup_restore_values_are_literals("('one', NULL, 'three')", 3);
+        $shortTupleRejected = !backup_restore_values_are_literals("('one', NULL)", 3);
+        $longTupleRejected = !backup_restore_values_are_literals("('one', NULL, 'three', 'four')", 3);
+        record(
+            'B17-15',
+            'SQL restore rejects row tuples with fewer or more values than their INSERT column list',
+            $completeTupleAccepted && $shortTupleRejected && $longTupleRejected
+        );
 
         // This row is deliberately added after the backup. A successful restore must remove it.
         db_exec('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)', [$probeKey, 'must disappear after restore']);
