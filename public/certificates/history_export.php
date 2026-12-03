@@ -15,7 +15,7 @@ $rows = db_all("SELECT i.reference_no, i.resident_name, i.type_name, i.purpose, 
 audit('issuances_exported', 'Certificates', 'Success', count($rows) . ' rows exported');
 header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename="issuances_' . date('Ymd_His') . '.csv"');
-$out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
+$out = fopen('php://output', 'w'); stream_write_all($out, "\xEF\xBB\xBF");
 fputcsv($out, ['Reference', 'Resident', 'Document', 'Purpose', 'Date issued', 'Issued by', 'Issuance fee snapshot', 'Cash ledger amount', 'Reconciliation status', 'Payment method', 'Transaction date', 'Collector', 'OR number']);
 foreach ($rows as $r) {
     fputcsv($out, array_map('csv_safe_cell', [$r['reference_no'], $r['resident_name'], $r['type_name'], $r['purpose'], $r['issued_at'], $r['issued_by_name'],
