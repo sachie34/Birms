@@ -100,10 +100,27 @@ function venue_change_status(int $reservationId, string $to, string $note = ''):
 {
     if (!in_array($to, ['Approved', 'Rejected', 'Completed'], true)) { throw new InvalidArgumentException('Choose a valid reservation status.'); }
     db_transaction(function () use ($reservationId, $to, $note): void {
-        $reservation = db_one('SELECT * FROM venue_reservations WHERE reservation_id = ? FOR UPDATE', [$reservationId]);
-        if ($reservation === null) { throw new RuntimeException('That reservation was not found.'); }
-        $venue = db_one('SELECT venue_id FROM venues WHERE venue_id = ? FOR UPDATE', [(int) $reservation['venue_id']]);
+        // Lock order is venue first, reservation second, matching reservation creation.
+        // This serializes overlap checks and avoids a venue/reservation lock inversion.
+        $reservationOwner = db_one(
+            'SELECT venue_id FROM venue_reservations WHERE reservation_id = ?',
+            [$reservationId]
+        );
+        if ($reservationOwner === null) { throw new RuntimeException('That reservation was not found.'); }
+
+        $venue = db_one(
+            'SELECT venue_id FROM venues WHERE venue_id = ? FOR UPDATE',
+            [(int) $reservationOwner['venue_id']]
+        );
         if ($venue === null) { throw new RuntimeException('The venue was not found.'); }
+
+        $reservation = db_one(
+            'SELECT * FROM venue_reservations WHERE reservation_id = ? FOR UPDATE',
+            [$reservationId]
+        );
+        if ($reservation === null || (int) $reservation['venue_id'] !== (int) $venue['venue_id']) {
+            throw new RuntimeException('The reservation changed while you were processing it. Refresh and try again.');
+        }
 
         $from = (string) $reservation['status'];
         $allowed = match ($to) {
