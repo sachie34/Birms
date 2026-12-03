@@ -134,6 +134,81 @@ function run_b20(array $S, string $base): void
             in_array('End time must be later than start time.', $sameMixedFormatErrors, true)
             && $validMixedFormatErrors === []
         );
+
+        // Reproduce the approval lock-order race under MySQL/MariaDB REPEATABLE READ:
+        // the owner lookup establishes a snapshot, another connection commits an overlap,
+        // and the later venue lock must not make the overlap check read the stale snapshot.
+        $concurrentOverlapDetected = false;
+        $overlapTargetId = 0;
+        $overlapDate = date('Y-m-d', strtotime('+2 days'));
+        $targetReference = 'B20-' . $suffix . '-LOCK-TARGET';
+        $concurrentReference = 'B20-' . $suffix . '-LOCK-CONCURRENT';
+        $secondary = null;
+        try {
+            db_exec(
+                "INSERT INTO venue_reservations
+                 (reference_no, venue_id, resident_id, purpose, reservation_date, start_time, end_time, status, created_by)
+                 VALUES (?, ?, ?, 'B20 current-read target', ?, '09:00:00', '10:00:00', 'Pending', ?)",
+                [$targetReference, $venueId, $residentId, $overlapDate, $adminId ?: null]
+            );
+            $overlapTargetId = (int) db()->lastInsertId();
+            $reservationIds[] = $overlapTargetId;
+
+            $dbConfig = config('db');
+            $dsn = sprintf(
+                'mysql:host=%s;port=%d;dbname=%s;charset=%s',
+                $dbConfig['host'],
+                (int) $dbConfig['port'],
+                $dbConfig['name'],
+                $dbConfig['charset']
+            );
+            $secondary = new PDO($dsn, (string) $dbConfig['user'], (string) $dbConfig['pass'], [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ]);
+
+            $primary = db();
+            $primary->beginTransaction();
+            try {
+                $ownerSnapshot = db_one(
+                    'SELECT venue_id FROM venue_reservations WHERE reservation_id = ?',
+                    [$overlapTargetId]
+                );
+                $insertConcurrent = $secondary->prepare(
+                    "INSERT INTO venue_reservations
+                     (reference_no, venue_id, resident_id, purpose, reservation_date, start_time, end_time, status, created_by)
+                     VALUES (?, ?, ?, 'B20 concurrent overlap', ?, '09:30:00', '10:30:00', 'Pending', ?)"
+                );
+                $insertConcurrent->execute([
+                    $concurrentReference, $venueId, $residentId, $overlapDate, $adminId ?: null,
+                ]);
+                $reservationIds[] = (int) $secondary->lastInsertId();
+
+                $lockedVenue = db_one(
+                    'SELECT venue_id FROM venues WHERE venue_id = ? FOR UPDATE',
+                    [$venueId]
+                );
+                $concurrentOverlapDetected = $ownerSnapshot !== null
+                    && $lockedVenue !== null
+                    && venue_reservations_overlap(
+                        $venueId, $overlapDate, '09:00:00', '10:00:00', $overlapTargetId
+                    );
+            } finally {
+                if ($primary->inTransaction()) {
+                    $primary->rollBack();
+                }
+            }
+        } catch (Throwable $concurrencyError) {
+            error_log('BIRMS B20 concurrent venue-read regression setup failed: '
+                . get_class($concurrencyError) . ': ' . $concurrencyError->getMessage());
+        } finally {
+            $secondary = null;
+        }
+        record(
+            'B20-06',
+            'Venue overlap checks use a current read and detect a booking committed after the approval transaction established its snapshot',
+            $concurrentOverlapDetected
+        );
     } finally {
         if ($reservationIds) {
             $marks = implode(',', array_fill(0, count($reservationIds), '?'));
