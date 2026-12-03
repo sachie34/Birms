@@ -282,6 +282,17 @@ function run_b6(array $S, string $base): void
     $capPrint = $cap->post($sumPath, ['_csrf' => $cap->token($sumPath), 'do' => 'record_print']);
     $clkPrint = $clk->post($sumPath, ['_csrf' => $clk->token($sumPath), 'do' => 'record_print']);
     $admPrint = $adm->post($sumPath, ['_csrf' => $adm->token($sumPath), 'do' => 'record_print']);
+
+    $summonsCaseId = (int) db_val('SELECT blotter_id FROM hearings WHERE hearing_id = ?', [$C1]);
+    $previousCaseStatus = (string) db_val('SELECT msit_status FROM blotters WHERE blotter_id = ?', [$summonsCaseId]);
+    $countBeforeClosedCaseAttempt = $cnt($C1);
+    db_exec("UPDATE blotters SET msit_status = 'Resolved' WHERE blotter_id = ?", [$summonsCaseId]);
+    $closedCasePrint = $sec->post($sumPath, ['_csrf' => $sec->token($sumPath), 'do' => 'record_print']);
+    $closedCasePrintSafe = $closedCasePrint['status'] === 409
+        && str_contains((string) $closedCasePrint['body'], 'cannot be printed after the case')
+        && $cnt($C1) === $countBeforeClosedCaseAttempt;
+    db_exec('UPDATE blotters SET msit_status = ? WHERE blotter_id = ?', [$previousCaseStatus, $summonsCaseId]);
+
     $countAfterPrints = $cnt($C1);
     $sched($sec, $C, $future(8), ''); $C3 = $hid($C); $s3 = $sumPage($sec, $C3);
     $file($sec, ['narrative' => 'ZZ-B6 five: no respondent known', 'r_name' => '', 'r_age' => '', 'r_address' => '', 'r_contact' => '', 'c_name' => 'Zzcomp Kilo']); $E = $cid('five'); $sched($sec, $E, $future(6)); $HE = $hid($E); $s4 = $sumPage($sec, $HE);
@@ -301,6 +312,7 @@ function run_b6(array $S, string $base): void
         && $clkPrint['status'] === 403
         && $secPrint['status'] === 200 && str_contains($secPrint['body'], '"counted":true')
         && $admPrint['status'] === 200 && str_contains($admPrint['body'], '"counted":true')
+        && $closedCasePrintSafe
         && $countAfterPrints === $countBeforeViews + 2 && $audit('summons_printed') === $sp0 + 2);
 
     /* ---- CSRF, methods, odd input, XSS ---- */
