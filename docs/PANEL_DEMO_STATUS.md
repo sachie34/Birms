@@ -6,7 +6,7 @@
 **Controlling requirements:** `BRMS_SRS_Revised.docx`  
 **Defense preparation:** [Timed demo run sheet](PANEL_DEMO_RUNSHEET.md) · [Panel questions and suggested answers](PANEL_DEFENSE_QA.md)
 
-> **Important:** Candidate CI run [47145224249](https://github.com/sachie34/Birms/actions/runs/47145224249) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs for application/test commit `d51a23232dcf59fbf581b8e059a42b23e8b1847c`. The completed logs report 52 PASS / 0 FAIL security/authentication checks, 299 PASS / 0 FAIL / 0 NOT TESTED module checks, schema parity across all 30 tables, successful base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
+> **Important:** Candidate CI run [47146370738](https://github.com/sachie34/Birms/actions/runs/47146370738) passed all 8 PHP 8.3–8.6 / MariaDB 10.4 and 10.11 matrix jobs for application/test commit `fdf7318cf86ea82891ac314ebdfb6b3e9e2657ef`. The completed logs report 52 PASS / 0 FAIL security/authentication checks, 299 PASS / 0 FAIL / 0 NOT TESTED module checks, schema parity across all 30 tables, successful base demo-seed verification, and 16 PASS / 0 FAIL extended demo checks. The target XAMPP PC, phone/LAN QR, physical kiosk, live email, printer and restore remain separate local acceptance items; this is not production approval.
 
 ## 1. What the current candidate demonstrates
 
@@ -91,7 +91,7 @@ These localhost URLs work only on the server PC. A phone must use the server's L
 
 ## 6. Automated verification evidence
 
-The current cleanup application/test commit `d51a23232dcf59fbf581b8e059a42b23e8b1847c` passed GitHub Actions run [47145224249](https://github.com/sachie34/Birms/actions/runs/47145224249) across all eight PHP/MariaDB combinations. This run includes the current source and regression-test changes. Check the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup) before installing the latest candidate:
+The current cleanup application/test commit `fdf7318cf86ea82891ac314ebdfb6b3e9e2657ef` passed GitHub Actions run [47146370738](https://github.com/sachie34/Birms/actions/runs/47146370738) across all eight PHP/MariaDB combinations. This run includes the current source and regression-test changes. Check the latest [cleanup branch Actions](https://github.com/sachie34/Birms/actions?query=branch%3Acleanup) before installing the latest candidate:
 
 - PHP 8.3, 8.4, 8.5 and 8.6;
 - MariaDB 10.4 and 10.11;
