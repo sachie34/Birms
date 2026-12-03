@@ -494,7 +494,11 @@ page_head('Reports & Analytics', 'Generate data-backed administrative summaries.
       </tbody></table></div><?php endif; ?>
     </div></div>
   <?php endforeach; ?>
-  <div class="alert alert-info">Incident types are configured under Settings → Other lists. Existing cases without a classification appear as “Unclassified” rather than being guessed. Archived cases remain in totals and status counts but are excluded from the resolution-rate denominator.</div>
+  <div class="alert alert-info">
+    Incident types are configured under Settings → Other lists. Existing cases without a classification
+    appear as “Unclassified” rather than being guessed. Archived cases remain in totals and status counts
+    but are excluded from the resolution-rate denominator.
+  </div>
 <?php endif; ?>
 
 <?php render_footer();
