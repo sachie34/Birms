@@ -583,12 +583,12 @@ function run_b22(array $S, string $base): void
             && str_contains($redactedOtpMessage, 'redacted')
         );
 
-        $emailOptions = queue_notification_preference_options('email');
+        $emailOptions = queue_notification_preference_options();
         $emailOnlyRules = queue_valid_notification_preference('email')
             && !queue_valid_notification_preference('sms')
             && !queue_valid_notification_preference('both')
-            && queue_resolve_notification_preference(null, 'email') === 'email'
-            && queue_resolve_notification_preference('email', 'email') === 'email'
+            && queue_resolve_notification_preference(null) === 'email'
+            && queue_resolve_notification_preference('email') === 'email'
             && str_contains($emailOptions, 'value="email"')
             && !str_contains($emailOptions, 'value="sms"')
             && !str_contains($emailOptions, 'value="both"');
