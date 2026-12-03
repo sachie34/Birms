@@ -176,6 +176,20 @@ function run_b14(array $S, string $base): void
             'staff',
             'private B14 queue purpose'
         );
+        $captainQueueAfterPrivacy = $cap->get('/queue/index.php');
+        $secretaryQueueAfterPrivacy = $sec->get('/queue/index.php');
+        $staffQueueAfterPrivacy = $clk->get('/queue/index.php');
+        $readOnlyTicketPrivacy = !str_contains($captainQueueAfterPrivacy['body'], $prefix . 'PRIVACY')
+            && !str_contains($captainQueueAfterPrivacy['body'], 'private B14 queue purpose')
+            && !str_contains($secretaryQueueAfterPrivacy['body'], $prefix . 'PRIVACY')
+            && !str_contains($secretaryQueueAfterPrivacy['body'], 'private B14 queue purpose')
+            && str_contains($staffQueueAfterPrivacy['body'], $prefix . 'PRIVACY')
+            && str_contains($staffQueueAfterPrivacy['body'], 'private B14 queue purpose');
+        record(
+            'B14-13',
+            'Captain and Secretary can view queue totals but cannot see individual ticket purposes or request references; Staff can',
+            $readOnlyTicketPrivacy
+        );
         $snapshot = queue_all_snapshots();
         $publicSnapshotsAreNumberOnly = true;
         foreach ($snapshot as $serviceSnapshot) {
