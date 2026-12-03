@@ -5,7 +5,6 @@ require_once __DIR__ . '/../../app/bootstrap.php';
 $resident = kiosk_require_resident();
 $venues = venue_list(true);
 $errors = [];
-$selectedNotificationPreference = queue_resolve_notification_preference(null, (string) ($resident['notification_preference'] ?? 'email'));
 
 if (is_post()) {
     require_csrf();
@@ -61,7 +60,7 @@ else {
         . '<div class="kiosk-field"><label for="start_time">Start time</label><input type="time" name="start_time" id="start_time" required></div>'
         . '<div class="kiosk-field"><label for="end_time">End time</label><input type="time" name="end_time" id="end_time" required></div></div>'
         . '<div class="kiosk-field"><label for="notification_preference">How should we notify you?</label><select id="notification_preference" name="notification_preference" required>'
-        . queue_notification_preference_options($selectedNotificationPreference)
+        . queue_notification_preference_options()
         . '</select><p class="kiosk-helper">Email is the only notification option. You can also check your request status at the barangay office.</p></div>'
         . '<button class="kiosk-primary" type="submit">Submit reservation request</button></form>';
 }
