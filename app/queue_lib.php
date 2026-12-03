@@ -77,7 +77,7 @@ function queue_issue_number(
     $resident = null;
     if ($residentId !== null) {
         $resident = db_one(
-            'SELECT resident_id, contact_number, email_address, notification_preference, archived_at
+            'SELECT notification_preference, archived_at
              FROM residents WHERE resident_id = ?',
             [$residentId]
         );
