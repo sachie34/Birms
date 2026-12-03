@@ -1,7 +1,7 @@
 # BIRMS — Panel Demonstration Run Sheet
 
 **Use this with:** [Panel Demo Status](PANEL_DEMO_STATUS.md) and the [MSIT XAMPP Acceptance Runbook](MSIT_XAMPP_ACCEPTANCE_RUNBOOK.md)  
-**Candidate build:** latest `cleanup` branch head in [draft PR #50](https://github.com/sachie34/Birms/pull/50); application/test commit `8256c7b` passed all 8 PHP/MariaDB CI matrix jobs ([run 47135440560](https://github.com/sachie34/Birms/actions/runs/47135440560)).  
+**Candidate build:** latest `cleanup` branch head in [draft PR #50](https://github.com/sachie34/Birms/pull/50); application/test commit `832b259` passed all 8 PHP/MariaDB CI matrix jobs ([run 47140535987](https://github.com/sachie34/Birms/actions/runs/47140535987)).  
 **Suggested duration:** 7–8 minutes  
 **Data rule:** Use only fictitious DEMO ONLY records. Never show real resident information.
 
