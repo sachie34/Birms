@@ -13,9 +13,6 @@ if (is_post()) {
     $venueId = post_int('venue_id');
     $purpose = post_str('purpose');
     $requestedPreference = post_str('notification_preference');
-    if ($requestedPreference !== '' && queue_valid_notification_preference($requestedPreference)) {
-        $selectedNotificationPreference = $requestedPreference;
-    }
     if ($venueId === null) { $errors[] = 'Choose a venue.'; }
     if (!$errors) {
         try {
