@@ -244,7 +244,7 @@ function backup_restore_split_statements(string $sql): array
 }
 
 /** Validate that INSERT values contain only BIRMS-exported string literals or NULL. */
-function backup_restore_values_are_literals(string $values): bool
+function backup_restore_values_are_literals(string $values, ?int $expectedFields = null): bool
 {
     $i = 0;
     $length = strlen($values);
@@ -285,7 +285,9 @@ function backup_restore_values_are_literals(string $values): bool
             if ($values[$i] === ')') { $i++; break; }
             return false;
         }
-        if ($fields < 1) { return false; }
+        if ($fields < 1 || ($expectedFields !== null && $fields !== $expectedFields)) {
+            return false;
+        }
         $tuples++;
         $skipSpace();
         if ($i === $length) { return $tuples > 0; }
@@ -378,7 +380,7 @@ function backup_restore_parse(string $sql, array $allowedTables): array
                     'The backup INSERT columns do not match the complete current BIRMS schema for table ' . $table . '.'
                 );
             }
-            if (!backup_restore_values_are_literals((string) $m[3])) {
+            if (!backup_restore_values_are_literals((string) $m[3], count($columns))) {
                 throw new InvalidArgumentException('The backup contains an unsupported SQL expression. Only literal data values are accepted.');
             }
             $inserts[] = $statement;
