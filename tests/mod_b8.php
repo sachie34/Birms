@@ -102,6 +102,43 @@ function run_b8(array $S, string $base): void
             $requestForm['status'] === 302 && $requestId !== null && $requestAttachment !== null
             && $requestView['status'] === 200 && str_contains($requestView['body'], 'ZZ-B8 request-form.pdf'));
 
+        $rollbackRelative = 'storage/private_uploads/' . date('Y/m') . '/' . bin2hex(random_bytes(24)) . '.pdf';
+        $rollbackAbsolute = APP_ROOT . '/' . $rollbackRelative;
+        if (file_put_contents($rollbackAbsolute, "%PDF-1.4\\nB8 orphan rollback fixture\\n", LOCK_EX) === false) {
+            throw new RuntimeException('Could not create the B8 orphan attachment fixture.');
+        }
+        attachment_delete_if_unreferenced($rollbackRelative);
+        $orphanAttachmentRemoved = !is_file($rollbackAbsolute);
+
+        $referencedRelative = 'storage/private_uploads/' . date('Y/m') . '/' . bin2hex(random_bytes(24)) . '.pdf';
+        $referencedAbsolute = APP_ROOT . '/' . $referencedRelative;
+        $referencedBytes = "%PDF-1.4\\nB8 referenced attachment fixture\\n";
+        if (file_put_contents($referencedAbsolute, $referencedBytes, LOCK_EX) !== strlen($referencedBytes)) {
+            throw new RuntimeException('Could not create the B8 referenced attachment fixture.');
+        }
+        $referencedAttachmentId = null;
+        try {
+            db_exec(
+                'INSERT INTO document_attachments (request_id, original_name, storage_path, mime_type, byte_size, sha256, uploaded_by)
+                 VALUES (?, ?, ?, ?, ?, ?, NULL)',
+                [$requestId, 'ZZ-B8 referenced cleanup fixture.pdf', $referencedRelative, 'application/pdf',
+                    strlen($referencedBytes), hash('sha256', $referencedBytes)]
+            );
+            $referencedAttachmentId = (int) db()->lastInsertId();
+            attachment_delete_if_unreferenced($referencedRelative);
+            $referencedAttachmentPreserved = is_file($referencedAbsolute);
+        } finally {
+            if ($referencedAttachmentId !== null) {
+                db_exec('DELETE FROM document_attachments WHERE attachment_id = ?', [$referencedAttachmentId]);
+            }
+            if (is_file($referencedAbsolute)) { @unlink($referencedAbsolute); }
+        }
+        record(
+            'B8-21',
+            'Rollback cleanup removes an unreferenced generated attachment but preserves any file still linked in the database',
+            $orphanAttachmentRemoved && $referencedAttachmentPreserved
+        );
+
         // A different Clerk must not gain access to a private request attachment by guessing its id.
         db_exec("DELETE FROM login_failures WHERE username = 'zz_test_clerk_stranger'");
         db_exec("DELETE FROM users WHERE username = 'zz_test_clerk_stranger'");
