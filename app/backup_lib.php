@@ -373,10 +373,10 @@ function backup_restore_parse(string $sql, array $allowedTables): array
                 static fn(array $row): string => (string) $row['Field'],
                 db_all('SHOW COLUMNS FROM ' . $quote . $table . $quote)
             );
-            foreach ($columns as $column) {
-                if (!in_array($column, $currentColumns, true)) {
-                    throw new InvalidArgumentException('The backup was created for a different BIRMS schema. Missing column: ' . $table . '.' . $column . '.');
-                }
+            if ($columns !== $currentColumns) {
+                throw new InvalidArgumentException(
+                    'The backup INSERT columns do not match the complete current BIRMS schema for table ' . $table . '.'
+                );
             }
             if (!backup_restore_values_are_literals((string) $m[3])) {
                 throw new InvalidArgumentException('The backup contains an unsupported SQL expression. Only literal data values are accepted.');
