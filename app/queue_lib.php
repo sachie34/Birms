@@ -36,7 +36,7 @@ function queue_lock_daily_counter(string $service, string $today): int
 }
 
 /** Accept only the supported email notification preference. */
-function queue_resolve_notification_preference(?string $requested, ?string $fallback = 'email'): string
+function queue_resolve_notification_preference(?string $requested): string
 {
     if ($requested === null || trim($requested) === '') { return 'email'; }
     if (strtolower(trim($requested)) !== 'email') {
@@ -46,7 +46,7 @@ function queue_resolve_notification_preference(?string $requested, ?string $fall
 }
 
 /** Render the sole supported resident notification choice. */
-function queue_notification_preference_options(?string $selected = 'email'): string
+function queue_notification_preference_options(): string
 {
     return '<option value="email" selected>Email</option>';
 }
@@ -93,8 +93,7 @@ function queue_issue_number(
     if ($purpose !== null && !v_len($purpose, 3, 255)) {
         throw new InvalidArgumentException('Enter the reason for visiting (3-255 characters).');
     }
-    $savedPreference = (string) ($resident['notification_preference'] ?? 'email');
-    $preference = queue_resolve_notification_preference($notificationPreference, $savedPreference);
+    $preference = queue_resolve_notification_preference($notificationPreference);
     $persistPreference = $residentId !== null && $notificationPreference !== null && trim($notificationPreference) !== '';
 
     $entry = db_transaction(function () use ($service, $residentId, $referenceNo, $issuedVia, $purpose, $preference, $persistPreference, $resident): array {
