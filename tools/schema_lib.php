@@ -50,6 +50,23 @@ function schema_compare_table_constraints(string $table, array $expected, array 
         }
     }
 
+    // InnoDB/MariaDB may create a non-unique supporting index automatically when
+    // an expected foreign key has no existing index with the required leading columns.
+    // Such an index is implied by the foreign key definition, not an unrelated extra.
+    $implicitForeignKeyIndexes = [];
+    foreach (($expected['fks'] ?? []) as $foreignKey) {
+        $columns = $foreignKey['columns'] ?? [];
+        if ($columns) {
+            $implicitForeignKeyIndexes[json_encode($columns)] = true;
+        }
+    }
+    foreach ($remainingIndexes as $key => $index) {
+        $signature = json_encode($index['columns'] ?? []);
+        if (empty($index['unique']) && isset($implicitForeignKeyIndexes[$signature])) {
+            unset($remainingIndexes[$key]);
+        }
+    }
+
     foreach ($remainingIndexes as $index) {
         $issues[] = 'EXTRA INDEX (yours) ' . $table . ' (' . implode(',', $index['columns'] ?? []) . ')'
             . (!empty($index['unique']) ? ' UNIQUE' : '');
