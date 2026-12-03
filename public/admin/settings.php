@@ -109,7 +109,12 @@ if (is_post()) {
                     break;
                 case 'doctype_save':
                     $id = post_int('id');
-                    $dt = $id === null ? null : db_one('SELECT type_id, name, fee_amount, is_active, requires_chairman_signature FROM document_types WHERE type_id = ? FOR UPDATE', [$id]);
+                    $dt = $id === null ? null : db_one(
+                        'SELECT type_id, name, fee_amount, is_active, requires_chairman_signature
+                         FROM document_types
+                         WHERE type_id = ? FOR UPDATE',
+                        [$id]
+                    );
                     $canManageDocumentSettings = can('settings.edit');
                     $fee = $canManageDocumentSettings
                         ? post_str('fee_amount')
@@ -149,7 +154,13 @@ if (is_post()) {
                     $from = post_str('effective_from');
                     $toRaw = post_str('effective_to');
                     $to = $toRaw === '' ? null : $toRaw;
-                    $dt = $typeId === null ? null : db_one("SELECT type_id, name FROM document_types WHERE type_id = ? AND is_active = 1 FOR UPDATE", [$typeId]);
+                    $dt = $typeId === null ? null : db_one(
+                        'SELECT type_id, name
+                         FROM document_types
+                         WHERE type_id = ? AND is_active = 1
+                         FOR UPDATE',
+                        [$typeId]
+                    );
                     if ($dt === null) { $errors[] = 'Choose an active document/service type.'; }
                     if (!v_len($category, 1, 100)) { $errors[] = 'Fee category must be 1-100 characters.'; }
                     if (!v_len($tier, 1, 100)) { $errors[] = 'Fee tier must be 1-100 characters.'; }
@@ -188,7 +199,14 @@ if (is_post()) {
                     break;
                 case 'fee_rule_disable':
                     $ruleId = post_int('id');
-                    $rule = $ruleId === null ? null : db_one('SELECT fm.fee_rule_id, fm.fee_category, fm.fee_tier, fm.is_active, dt.name AS type_name FROM fee_matrix fm JOIN document_types dt ON dt.type_id = fm.type_id WHERE fm.fee_rule_id = ? FOR UPDATE', [$ruleId]);
+                    $rule = $ruleId === null ? null : db_one(
+                        'SELECT fm.fee_rule_id, fm.fee_category, fm.fee_tier, fm.is_active,
+                                dt.name AS type_name
+                         FROM fee_matrix fm
+                         JOIN document_types dt ON dt.type_id = fm.type_id
+                         WHERE fm.fee_rule_id = ? FOR UPDATE',
+                        [$ruleId]
+                    );
                     if ($rule === null) { $errors[] = 'That fee rule does not exist.'; throw new RuntimeException('invalid'); }
                     if ((int) $rule['is_active'] !== 1) { $errors[] = 'That fee rule is already disabled.'; throw new RuntimeException('invalid'); }
                     db_exec('UPDATE fee_matrix SET is_active = 0 WHERE fee_rule_id = ?', [$ruleId]);
