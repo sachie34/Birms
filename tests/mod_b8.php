@@ -61,6 +61,20 @@ function run_b8(array $S, string $base): void
             $invalidVisitorUpload['status'] === 302
             && (int) db_val("SELECT COUNT(*) FROM visitor_log WHERE visitor_name LIKE 'ZZB %'") === 0);
 
+        db_exec(
+            'INSERT INTO visitor_log (visited_at, visitor_name, purpose) VALUES (NOW(), ?, ?)',
+            ['ZZB Legacy Request Source', 'ZZ-B8 retired visitor request source']
+        );
+        $legacyVisitId = (int) db()->lastInsertId();
+        $legacyVisitRequestForm = $clk->get('/requests/form.php?visit=' . $legacyVisitId);
+        record(
+            'B8-18',
+            'A retired visitor-log record cannot prefill or link a new document request',
+            $legacyVisitRequestForm['status'] === 200
+            && !str_contains($legacyVisitRequestForm['body'], 'ZZB Legacy Request Source')
+            && !str_contains($legacyVisitRequestForm['body'], 'name="visit_id"')
+        );
+
         db_exec("INSERT IGNORE INTO lookups (list_key, label, sort_order) VALUES ('purok', 'ZZ-B8 Purok', 9998)");
         $purokId = (int) db_val("SELECT lookup_id FROM lookups WHERE list_key = 'purok' AND label = 'ZZ-B8 Purok'");
         $householdCode = 'ZZTEST-B8-' . substr(md5((string) microtime(true)), 0, 6);
