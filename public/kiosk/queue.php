@@ -11,9 +11,6 @@ if (is_post()) {
     $service = post_str('service');
     $purpose = post_str('purpose');
     $requestedPreference = post_str('notification_preference');
-    if ($requestedPreference !== '' && queue_valid_notification_preference($requestedPreference)) {
-        $selectedNotificationPreference = $requestedPreference;
-    }
     if (!queue_valid_service($service)) {
         kiosk_flash('Choose Blotter, Documents or Venue.', 'error');
         redirect('kiosk/queue.php');
