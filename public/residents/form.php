@@ -117,9 +117,9 @@ if (is_post()) {
     }
 
     if (!$errors) {
-        $photoPath = $newPhotoPath ?? ($ex['photo_path'] ?? null);
+        $replacedPhotoPath = null;
         try {
-        $savedId = db_transaction(function () use ($v, $ex, $photoPath): int {
+        $savedId = db_transaction(function () use ($v, $ex, $newPhotoPath, &$replacedPhotoPath): int {
             $current = null;
             if ($ex !== null) {
                 $current = db_one(
@@ -129,6 +129,11 @@ if (is_post()) {
                 if ($current === null || $current['archived_at'] !== null) {
                     throw new InvalidArgumentException('This resident is no longer active. Reload the resident directory before saving.');
                 }
+            }
+
+            $photoPath = $newPhotoPath ?? ($current['photo_path'] ?? null);
+            if ($newPhotoPath !== null && !empty($current['photo_path'])) {
+                $replacedPhotoPath = (string) $current['photo_path'];
             }
 
             $statusId = (int) $v['resident_status_id'];
@@ -190,8 +195,8 @@ if (is_post()) {
             }
             return $rid;
         });
-        if ($newPhotoPath !== null && !empty($ex['photo_path'])) {
-            resident_photo_delete((string) $ex['photo_path']);
+        if ($replacedPhotoPath !== null) {
+            resident_photo_delete($replacedPhotoPath);
         }
         flash_add('success', $ex ? 'Resident record updated.' : 'Resident registered.');
         redirect('residents/view.php', ['id' => $savedId]);
