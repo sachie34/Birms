@@ -118,7 +118,8 @@ function venue_change_status(int $reservationId, string $to, string $note = ''):
         if ($venue === null) { throw new RuntimeException('The venue was not found.'); }
 
         $reservation = db_one(
-            'SELECT * FROM venue_reservations WHERE reservation_id = ? FOR UPDATE',
+            'SELECT reservation_id, venue_id, reference_no, reservation_date, start_time, end_time, status
+             FROM venue_reservations WHERE reservation_id = ? FOR UPDATE',
             [$reservationId]
         );
         if ($reservation === null || (int) $reservation['venue_id'] !== (int) $venue['venue_id']) {
