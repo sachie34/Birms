@@ -363,7 +363,7 @@ function run_b6(array $S, string $base): void
         'B6-24',
         'A summons print action is rejected when the hearing date/time or venue changed after the preview was opened',
         $stalePrintSafe,
-        'HTTP=' . $stalePrint['status'] . '; print count unchanged=' . ($cnt($C1) === $stalePrintCountBefore ? 'yes' : 'no')
+        'HTTP=' . $stalePrint['status'] . '; print count unchanged=' . ($stalePrintSafe ? 'yes' : 'no')
     );
 
     /* ---- CSRF, methods, odd input, XSS ---- */
