@@ -15,6 +15,26 @@ function queue_valid_notification_preference(string $preference): bool
     return strtolower(trim($preference)) === 'email';
 }
 
+/**
+ * Ensure the daily service counter exists and lock it for the caller's transaction.
+ * Returns the last allocated number while holding the row lock.
+ */
+function queue_lock_daily_counter(string $service, string $today): int
+{
+    db_exec(
+        'INSERT IGNORE INTO queue_counters (service, queue_date, last_number) VALUES (?, ?, 0)',
+        [$service, $today]
+    );
+    $counter = db_one(
+        'SELECT last_number FROM queue_counters WHERE service = ? AND queue_date = ? FOR UPDATE',
+        [$service, $today]
+    );
+    if ($counter === null) {
+        throw new RuntimeException('The queue counter could not be locked.');
+    }
+    return (int) $counter['last_number'];
+}
+
 /** Accept only the supported email notification preference. */
 function queue_resolve_notification_preference(?string $requested, ?string $fallback = 'email'): string
 {
@@ -79,10 +99,7 @@ function queue_issue_number(
 
     $entry = db_transaction(function () use ($service, $residentId, $referenceNo, $issuedVia, $purpose, $preference, $persistPreference, $resident): array {
         $today = date('Y-m-d');
-        db_exec('INSERT IGNORE INTO queue_counters (service, queue_date, last_number) VALUES (?, ?, 0)', [$service, $today]);
-        $counter = db_one('SELECT last_number FROM queue_counters WHERE service = ? AND queue_date = ? FOR UPDATE', [$service, $today]);
-        if ($counter === null) { throw new RuntimeException('The queue counter could not be locked.'); }
-        $number = (int) $counter['last_number'] + 1;
+        $number = queue_lock_daily_counter($service, $today) + 1;
         if ($number < 1 || $number > 4294967295) { throw new RuntimeException('The queue number limit has been reached for today.'); }
         db_exec('UPDATE queue_counters SET last_number = ? WHERE service = ? AND queue_date = ?', [$number, $service, $today]);
         db_exec(
@@ -210,8 +227,7 @@ function queue_call_next(string $service): ?array
     if (!queue_valid_service($service)) { throw new InvalidArgumentException('Unknown queue service.'); }
     $result = db_transaction(function () use ($service): array {
         $today = date('Y-m-d');
-        db_exec('INSERT IGNORE INTO queue_counters (service, queue_date, last_number) VALUES (?, ?, 0)', [$service, $today]);
-        db_one('SELECT last_number FROM queue_counters WHERE service = ? AND queue_date = ? FOR UPDATE', [$service, $today]);
+        queue_lock_daily_counter($service, $today);
         $current = db_one(
             'SELECT queue_id, queue_number FROM queue_entries
              WHERE service = ? AND queue_date = ? AND status = \'Called\' LIMIT 1 FOR UPDATE',
