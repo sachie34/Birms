@@ -1,7 +1,7 @@
 # BIRMS — Panel Demonstration Run Sheet
 
 **Use this with:** [Panel Demo Status](PANEL_DEMO_STATUS.md) and the [MSIT XAMPP Acceptance Runbook](MSIT_XAMPP_ACCEPTANCE_RUNBOOK.md)  
-**Candidate build:** `cleanup` branch, commit `2b988b15c58d629b88f197401faa15013c6d5e10` (draft PR #50; all 8 CI matrix jobs passed)  
+**Candidate build:** latest `cleanup` branch head in [draft PR #50](https://github.com/sachie34/Birms/pull/50); the application-code cleanup commit passed all 8 CI matrix jobs.  
 **Suggested duration:** 7–8 minutes  
 **Data rule:** Use only fictitious DEMO ONLY records. Never show real resident information.
 
