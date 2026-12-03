@@ -126,6 +126,32 @@ function run_b17(array $S, string $base): void
         record('B17-02', 'BIRMS backup preflight accepts its own complete database export and validates every current table',
             $valid, 'tables=' . count($parsed['tables']) . '; insert statements=' . count($parsed['inserts']));
 
+        $partialColumnSql = preg_replace_callback(
+            '/(INSERT INTO `settings` ()([^)]*)() VALUES )/i',
+            static function (array $match): string {
+                $columns = preg_split('/,\s*/', trim($match[2])) ?: [];
+                return count($columns) > 1
+                    ? $match[1] . $columns[0] . $match[3]
+                    : $match[0];
+            },
+            $sql,
+            1,
+            $partialColumnMatches
+        );
+        $partialColumnsRejected = false;
+        if (is_string($partialColumnSql) && $partialColumnMatches === 1) {
+            try {
+                backup_restore_parse($partialColumnSql, backup_table_names());
+            } catch (InvalidArgumentException $expected) {
+                $partialColumnsRejected = str_contains($expected->getMessage(), 'complete current BIRMS schema');
+            }
+        }
+        record(
+            'B17-14',
+            'Restore rejects an INSERT that omits columns instead of silently filling them with defaults',
+            $partialColumnsRejected
+        );
+
         // This row is deliberately added after the backup. A successful restore must remove it.
         db_exec('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)', [$probeKey, 'must disappear after restore']);
         $noCsrf = $admin->post('/admin/backup.php', [
